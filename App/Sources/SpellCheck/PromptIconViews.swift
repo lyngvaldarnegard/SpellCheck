@@ -164,7 +164,7 @@ struct IconPickerView: View {
         _tab = State(initialValue: isEmoji ? .emojis : .icons)
     }
 
-    private static let columns = Array(repeating: GridItem(.fixed(32), spacing: 4), count: 9)
+    private var columns: [GridItem] { Array(repeating: GridItem(.fixed(32), spacing: 4), count: 9) }
 
     private var groups: [IconGroup] {
         tab == .emojis ? EmojiCatalog.groups : SymbolIcons.iconsTabGroups
@@ -207,7 +207,7 @@ struct IconPickerView: View {
     private var grid: some View {
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         if trimmed.isEmpty {
-            LazyVGrid(columns: Self.columns, alignment: .leading, spacing: 4) {
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 4) {
                 if !recentEntries.isEmpty {
                     Section(header: header("Recent")) {
                         ForEach(recentEntries) { cell($0) }
@@ -227,7 +227,7 @@ struct IconPickerView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, 40)
             } else {
-                LazyVGrid(columns: Self.columns, alignment: .leading, spacing: 4) {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 4) {
                     ForEach(hits) { cell($0) }
                 }
             }

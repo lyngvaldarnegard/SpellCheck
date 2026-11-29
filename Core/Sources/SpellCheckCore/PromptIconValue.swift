@@ -198,7 +198,7 @@ public enum IconSearch {
                 defer { index += 1 }
                 guard !seen.contains(entry.value), let s = score(entry, terms: terms) else { continue }
                 seen.insert(entry.value)
-                hits.append((entry, s, index))
+                hits.append((entry: entry, score: s, index: index))
             }
         }
         hits.sort { $0.score != $1.score ? $0.score > $1.score : $0.index < $1.index }
