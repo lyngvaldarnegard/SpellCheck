@@ -354,11 +354,11 @@ extension PromptPickerWindowController: NSTableViewDataSource, NSTableViewDelega
     }
 }
 
-/// One prompt row: icon glyph in a rounded box, bold title, one-line preview.
+/// One prompt row: icon (glyph, emoji or SF Symbol) in a rounded box, bold title, one-line preview.
 final class PromptPickerRowView: NSView {
 
     private let titleLabel = NSTextField(labelWithString: "")
-    private let iconLabel = NSTextField(labelWithString: "")
+    private var iconView = NSView()
     private let iconBox = NSView()
 
     var selected: Bool = false {
@@ -375,12 +375,9 @@ final class PromptPickerRowView: NSView {
         iconBox.translatesAutoresizingMaskIntoConstraints = false
         addSubview(iconBox)
 
-        iconLabel.stringValue = prompt.iconKind.glyph
-        iconLabel.textColor = NSColor(red: 0.4, green: 0.8, blue: 0.5, alpha: 1)
-        iconLabel.font = .systemFont(ofSize: 13, weight: .bold)
-        iconLabel.alignment = .center
-        iconLabel.translatesAutoresizingMaskIntoConstraints = false
-        iconBox.addSubview(iconLabel)
+        iconView = PromptIconNSView.make(for: prompt.iconValue)
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+        iconBox.addSubview(iconView)
 
         titleLabel.stringValue = prompt.name
         titleLabel.font = .systemFont(ofSize: 13, weight: .semibold)
@@ -392,8 +389,10 @@ final class PromptPickerRowView: NSView {
             iconBox.centerYAnchor.constraint(equalTo: centerYAnchor),
             iconBox.widthAnchor.constraint(equalToConstant: 28),
             iconBox.heightAnchor.constraint(equalToConstant: 28),
-            iconLabel.centerXAnchor.constraint(equalTo: iconBox.centerXAnchor),
-            iconLabel.centerYAnchor.constraint(equalTo: iconBox.centerYAnchor),
+            iconView.centerXAnchor.constraint(equalTo: iconBox.centerXAnchor),
+            iconView.centerYAnchor.constraint(equalTo: iconBox.centerYAnchor),
+            iconView.widthAnchor.constraint(lessThanOrEqualTo: iconBox.widthAnchor),
+            iconView.heightAnchor.constraint(lessThanOrEqualTo: iconBox.heightAnchor),
             titleLabel.leadingAnchor.constraint(equalTo: iconBox.trailingAnchor, constant: 10),
             titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -8),
             titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
@@ -402,6 +401,9 @@ final class PromptPickerRowView: NSView {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    /// Testing hook: the view drawing the icon inside the rounded box.
+    var iconViewForTesting: NSView { iconView }
 
     private func updateAppearance() {
         layer?.backgroundColor = selected

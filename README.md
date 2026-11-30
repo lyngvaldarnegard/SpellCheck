@@ -39,6 +39,9 @@ window, no confirmation step.
 - **Prompt Editor** — a separate two-pane window: searchable prompt list
   on the left, title + full prompt text + icon on the right, with Add, Save
   and Delete. ⌘S saves there too.
+- **Prompt icons** — click a prompt's icon to pick from about 1,850 emojis or
+  about 280 SF Symbols (plus the original seven glyphs), with search, a
+  Recent row and grouped categories.
 - **AI-only** — all editing runs through an OpenAI-compatible API (Mistral,
   OpenAI, DeepSeek, OpenRouter, Ollama, LM Studio, …). Provider presets pair
   the base URL with a matching model (the Mistral preset sets

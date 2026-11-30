@@ -4,8 +4,8 @@ import SpellCheckCore
 
 /// FixKey-style Prompt Editor: a dark two-pane window. Left: searchable
 /// prompt list (icon, bold title, one-line preview). Right: title field,
-/// full prompt text, Delete and Save. Every prompt is an ordinary editable
-/// entry. ⌘S and the Save button both persist.
+/// icon button (emoji/icon picker), full prompt text, Delete and Save. Every
+/// prompt is an ordinary editable entry. ⌘S and the Save button both persist.
 @MainActor
 final class PromptEditorWindowController: NSWindowController {
 
@@ -77,6 +77,7 @@ private struct PromptEditorView: View {
     @State private var saveState: SaveState = .idle
     @State private var saveError: String?
     @State private var autosaveTask: Task<Void, Never>?
+    @State private var showIconPicker = false
 
     private enum SaveState: Equatable {
         case idle
@@ -241,13 +242,27 @@ private struct PromptEditorView: View {
                     .background(Color(nsColor: .controlBackgroundColor))
                     .clipShape(RoundedRectangle(cornerRadius: 8))
 
-                Picker("Icon", selection: iconBinding) {
-                    ForEach(PromptIcon.allCases) { icon in
-                        Text("\(icon.glyph) \(icon.displayName)").tag(icon.rawValue)
+                HStack(spacing: 10) {
+                    Text("Icon")
+                    Button {
+                        showIconPicker = true
+                    } label: {
+                        PromptIconView(value: PromptIconValue(stored: iconBinding.wrappedValue), size: 30)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .help("Choose an emoji or icon")
+                    .popover(isPresented: $showIconPicker, arrowEdge: .bottom) {
+                        IconPickerView(current: iconBinding.wrappedValue) { value in
+                            iconBinding.wrappedValue = value
+                            IconRecents.add(value)
+                            showIconPicker = false
+                        }
+                    }
+                    Text("Click to choose an emoji or icon")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
-                .pickerStyle(.menu)
-                .frame(width: 180)
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Description")
@@ -314,12 +329,7 @@ private struct PromptRowView: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Text(prompt.iconKind.glyph)
-                .font(.system(size: 13, weight: .bold))
-                .frame(width: 26, height: 26)
-                .background(Color.green.opacity(0.18))
-                .foregroundStyle(.green)
-                .clipShape(RoundedRectangle(cornerRadius: 7))
+            PromptIconView(value: prompt.iconValue)
             VStack(alignment: .leading, spacing: 2) {
                 Text(prompt.name)
                     .font(.system(size: 13, weight: .bold))
