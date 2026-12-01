@@ -21,6 +21,11 @@ The app was built by a different chat (Vibe Nuage Agent). The Vibe chat's job: h
   (rate-only per 100 tokens, deliberate). Engine tests added; not run
   locally (no Swift in sandbox) — CI runs them; real-Mac feel pending.
 
+## Status (01.12.2026 — v1.1.14 shipped: progress ring learns the fixed per-request latency)
+
+- User report (issue #31): editing a **single word** made the cursor ring spin round and round. Root cause: `ResponseTimeEstimator.estimate` was pure `IQM(s/char) x length` → near-zero revolution for short texts (ring's 0.01 s floor). Fix (PR #30, merged bba7b5b): `estimate` fits `seconds = base + rate x length` — rate = IQM of pairwise slopes across sample lengths (base cancels in differences), base = IQM of residuals, clamped >= 0; same fit for the all-models fallback; single-length sample sets fall back to the old proportional model. Persisted sample format unchanged, so existing `response-times.json` applies immediately. `ownEstimate`/Settings ranking unchanged (rate-only per 100 tokens). Rolling window still last 100 samples/model (user was offered 10–20, did not choose — still 100).
+- **v1.1.14 published** (release run 46563459319 green; tag v1.1.14; zip + signed appcast on the release page; appcast committed to main 79579f8). Release notes `scripts/release-notes/v1.1.14.md`. Issue #31 stays OPEN until Sigurd confirms the ring on his Mac (one-word edit should fill over ~1–3 s, not blur).
+
 ## Status (22.11.2026 — v1.1.11 shipped; obsolete CGEventPostToPid was the App-build CI blocker)
 
 - **v1.1.10 (18.11, issue #19 hardening round 2):** layer-4 fallback waits ~2.5 s for the clipboard, presses Edit > Copy via AX at ~600 ms, re-posts ⌘C at ~1 s.

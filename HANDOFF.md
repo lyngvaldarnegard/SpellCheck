@@ -57,6 +57,14 @@ original app, verifies the write) → status event (+ alert on failure).
 
 ## 3. Current state
 
+- **v1.1.14 SHIPPED (01.12.2026)**: PR #30 merged (bba7b5b), release cut by
+  pushing branch `v1.1.14` (run 46563459319, green: tests on Core/Engine/App,
+  package, verify-bundle on build + extracted shipped zip, 8 s launch smoke
+  test). GitHub release v1.1.14 published 2026-12-01 02:59 UTC with
+  SpellCheck-macOS.zip + signed appcast.xml (committed to main, 79579f8).
+  Content: the progress-ring fix below (issue #31 — stays OPEN until the
+  user confirms the one-word ring feel on his Mac). Release notes:
+  `scripts/release-notes/v1.1.14.md`.
 - **Progress-ring estimate now includes the fixed per-request latency (user
   report: editing a single word made the ring spin round and round)**:
   `ResponseTimeEstimator.estimate` no longer models response time as pure
