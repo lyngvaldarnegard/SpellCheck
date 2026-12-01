@@ -21,6 +21,23 @@ The app was built by a different chat (Vibe Nuage Agent). The Vibe chat's job: h
   (rate-only per 100 tokens, deliberate). Engine tests added; not run
   locally (no Swift in sandbox) — CI runs them; real-Mac feel pending.
 
+## Status (01.12.2026 — whitelist exploration spec'd with Sigurd; on task branch, not shipped)
+
+- Sigurd wants random exploration in the model whitelist (instead of "tested
+  once, then only the fastest serves"). His spreadsheet (images): side cells
+  `Max Samples = 100`, `Progress = SUM(samples)/(modelCount × 100)`,
+  `Random chance = 1 − Progress`. Weight/Probability columns were REMOVED
+  from the sheet on his instruction — the random pick is UNIFORM over the
+  whitelist (equal chance each), not weighted by remaining samples.
+- Implemented on `vibe/whitelist-exploration-61cf2c`: `RankedModelBackend`
+  gains `exploreChance` + injectable `randomNumber`; on a winning roll a
+  uniform-random whitelisted model goes to the front of the serving order,
+  ranked list stays as fallback. Chance from
+  `ResponseTimeEstimator.explorationChance(models:)` = 1 − progress
+  (100% when nothing sampled, 0% when every whitelisted model has 100
+  samples). Wired in `SpellCheckApp.makeBackend`. Tests added (Engine);
+  CI on the PR is the check (no local Swift). Not shipped — draft PR.
+
 ## Status (01.12.2026 — v1.1.14 shipped: progress ring learns the fixed per-request latency)
 
 - User report (issue #31): editing a **single word** made the cursor ring spin round and round. Root cause: `ResponseTimeEstimator.estimate` was pure `IQM(s/char) x length` → near-zero revolution for short texts (ring's 0.01 s floor). Fix (PR #30, merged bba7b5b): `estimate` fits `seconds = base + rate x length` — rate = IQM of pairwise slopes across sample lengths (base cancels in differences), base = IQM of residuals, clamped >= 0; same fit for the all-models fallback; single-length sample sets fall back to the old proportional model. Persisted sample format unchanged, so existing `response-times.json` applies immediately. `ownEstimate`/Settings ranking unchanged (rate-only per 100 tokens). Rolling window still last 100 samples/model (user was offered 10–20, did not choose — still 100).

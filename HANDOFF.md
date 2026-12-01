@@ -57,6 +57,22 @@ original app, verifies the write) → status event (+ alert on failure).
 
 ## 3. Current state
 
+- **Whitelist exploration (task branch `vibe/whitelist-exploration-61cf2c`, user
+  spec from his spreadsheet)**: `RankedModelBackend` now explores — each
+  request, with chance `1 − progress` (progress = total recorded samples
+  across the whitelist ÷ (whitelist size × 100), per
+  `ResponseTimeEstimator.explorationChance(models:)`), a UNIFORMLY random
+  whitelisted model is moved to the front of the serving order (equal chance
+  each; the user first considered weighting by remaining samples but dropped
+  it — the Weight/Probability columns were removed from the sheet). The
+  ranked list stays behind the pick as failure fallback; unexplored models
+  still rank first; max 100 samples/model rolling window unchanged. Chance is
+  ~100% until models fill up, 0% when all are full (fastest always serves).
+  Wired in `SpellCheckApp.makeBackend`; `exploreChance` defaults to 0 so
+  existing RankedModelBackend tests are unchanged. New tests: uniform pick
+  can serve a non-fastest model, losing roll serves fastest, chance math
+  (49/300 → 83.7%), chance 0 when full, fall-through after a picked failure,
+  single-model no-op. NOT shipped yet — draft PR, awaits user decision.
 - **v1.1.14 SHIPPED (01.12.2026)**: PR #30 merged (bba7b5b), release cut by
   pushing branch `v1.1.14` (run 46563459319, green: tests on Core/Engine/App,
   package, verify-bundle on build + extracted shipped zip, 8 s launch smoke

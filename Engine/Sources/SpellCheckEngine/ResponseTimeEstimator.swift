@@ -33,7 +33,8 @@ public final class ResponseTimeEstimator: @unchecked Sendable {
 
     /// Most recent samples kept per model (rolling window: when a model
     /// passes this count, the oldest samples are dropped — keeps the data
-    /// fresh while giving the quartiles a big enough pool).
+    /// fresh while giving the quartiles a big enough pool). Also the sample
+    /// budget behind `explorationChance`.
     private static let maxSamplesPerModel = 100
 
     /// Learned response-time statistics for one model, shown in Settings.
@@ -184,6 +185,22 @@ public final class ResponseTimeEstimator: @unchecked Sendable {
         let rate = kept.reduce(0, +) / Double(kept.count)
         // No clamping (user decision): the raw learned estimate is used.
         return rate * Double(max(inputLength, 1))
+    }
+
+    /// Chance that a request explores a random whitelisted model (uniformly)
+    /// instead of serving the fastest one: `1 − progress`, where progress is
+    /// the total recorded samples across `models` divided by their full
+    /// capacity (`models.count × maxSamplesPerModel`). 100% when nothing is
+    /// recorded yet, shrinking to 0% once every whitelisted model has a full
+    /// rolling window — from then on the fastest model always serves.
+    public func explorationChance(models: [String]) -> Double {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !models.isEmpty, Self.maxSamplesPerModel > 0 else { return 0 }
+        let total = models.reduce(0) { $0 + (store.models[$1]?.count ?? 0) }
+        let capacity = models.count * Self.maxSamplesPerModel
+        let progress = Double(min(total, capacity)) / Double(capacity)
+        return max(0, 1 - progress)
     }
 
     /// Drops all samples for models NOT in `kept` (the provider's current

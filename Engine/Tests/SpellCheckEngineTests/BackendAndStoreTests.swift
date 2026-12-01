@@ -579,6 +579,100 @@ struct RankedModelExplorationTests {
     }
 }
 
+struct RankedModelRandomExplorationTests {
+
+    /// Deterministic uniform-random source: consumes the given values in
+    /// order; once exhausted it returns 1.0 (every later roll loses).
+    private func rng(_ values: [Double]) -> () -> Double {
+        var values = values
+        return { values.isEmpty ? 1.0 : values.removeFirst() }
+    }
+
+    private func makeBackend(
+        models: [String],
+        rank: [String: Double],
+        errors: [String: any Error] = [:],
+        exploreChance: Double,
+        random: [Double]
+    ) -> (RankedModelBackend, [WhitelistScriptedBackend]) {
+        let scripted = models.map { WhitelistScriptedBackend(key: $0, error: errors[$0]) }
+        let byModel = Dictionary(uniqueKeysWithValues: scripted.map { ($0.key, $0) })
+        let backend = RankedModelBackend(
+            models: models,
+            makeBackend: { byModel[$0]! },
+            estimatedSeconds: { rank[$0] },
+            exploreChance: { exploreChance },
+            randomNumber: rng(random)
+        )
+        return (backend, scripted)
+    }
+
+    @Test func explorationRollCanServeANonFastestModel() async throws {
+        // flash is fastest (1 s vs 5 s), but the roll (0.5 < chance 1) picks
+        // uniformly: 0.9 -> index 1 of 2 -> "large" serves.
+        let (backend, scripted) = makeBackend(
+            models: ["flash", "large"], rank: ["flash": 1, "large": 5],
+            exploreChance: 1, random: [0.5, 0.9]
+        )
+        let result = try await backend.correct(text: "hi", prompt: "p", sharedPrompt: "")
+        #expect(result == "ok from large")
+        #expect(backend.modelKey == "large")
+        #expect(scripted.first { $0.key == "large" }!.callCount == 1)
+        #expect(scripted.first { $0.key == "flash" }!.callCount == 0)
+    }
+
+    @Test func losingRollServesTheFastestAsUsual() async throws {
+        // roll 0.9 >= chance 0.5 -> no exploration, ranked order serves flash.
+        let (backend, _) = makeBackend(
+            models: ["flash", "large"], rank: ["flash": 1, "large": 5],
+            exploreChance: 0.5, random: [0.9]
+        )
+        let result = try await backend.correct(text: "hi", prompt: "p", sharedPrompt: "")
+        #expect(result == "ok from flash")
+    }
+
+    @Test func zeroChanceNeverExplores() async throws {
+        let (backend, _) = makeBackend(
+            models: ["flash", "large"], rank: ["flash": 1, "large": 5],
+            exploreChance: 0, random: []
+        )
+        let result = try await backend.correct(text: "hi", prompt: "p", sharedPrompt: "")
+        #expect(result == "ok from flash")
+    }
+
+    @Test func everyWhitelistedModelHasAnEqualChance() async throws {
+        // 4 models, uniform index pick: 0.5 -> index Int(0.5*4) = 2 -> "c".
+        let (backend, _) = makeBackend(
+            models: ["a", "b", "c", "d"], rank: ["a": 1, "b": 2, "c": 3, "d": 4],
+            exploreChance: 1, random: [0.0, 0.5]
+        )
+        let result = try await backend.correct(text: "hi", prompt: "p", sharedPrompt: "")
+        #expect(result == "ok from c")
+    }
+
+    @Test func explorationPickStillFallsThroughOnFailure() async throws {
+        // The randomly picked model fails -> the ranked list behind it serves.
+        let (backend, scripted) = makeBackend(
+            models: ["flash", "large"], rank: ["flash": 1, "large": 5],
+            errors: ["flash": CorrectionError.http(status: 429, message: "capacity")],
+            exploreChance: 1, random: [0.5, 0.1] // roll hits, pick index 0 = flash
+        )
+        let result = try await backend.correct(text: "hi", prompt: "p", sharedPrompt: "")
+        #expect(result == "ok from large")
+        #expect(scripted.first { $0.key == "flash" }!.callCount == 1)
+        #expect(backend.modelKey == "large")
+    }
+
+    @Test func singleModelWhitelistNeverExplores() async throws {
+        let (backend, _) = makeBackend(
+            models: ["only"], rank: ["only": 1],
+            exploreChance: 1, random: [0.0, 0.0]
+        )
+        let result = try await backend.correct(text: "hi", prompt: "p", sharedPrompt: "")
+        #expect(result == "ok from only")
+    }
+}
+
 struct ResponseTimeListTests {
 
     private func statistics(_ timings: [(String, Double)]) -> [ResponseTimeEstimator.ModelStatistics] {

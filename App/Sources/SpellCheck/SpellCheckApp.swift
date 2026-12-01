@@ -253,6 +253,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 },
                 onAttempt: { model, failure in
                     statusLog.record(model: model, failure: failure)
+                },
+                // Exploration: with chance 1 - progress (progress = total
+                // samples / (whitelist size x 100)), serve a uniformly random
+                // whitelisted model so every model keeps earning samples.
+                exploreChance: {
+                    estimator?.explorationChance(models: trimmedWhitelist) ?? 0
                 }
             )
         }
