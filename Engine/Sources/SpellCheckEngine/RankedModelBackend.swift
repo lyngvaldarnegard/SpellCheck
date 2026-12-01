@@ -13,12 +13,22 @@ import SpellCheckCore
 /// used. Models with no samples of their own are considered UNEXPLORED and
 /// are tried first (in whitelist order), so every whitelisted model earns a
 /// real measured number before the data-driven ranking takes over.
+///
+/// On top of that, each request may EXPLORE: with probability `exploreChance`
+/// (1 − overall sample progress, so ~100% while the models are still being
+/// sampled and 0% once every whitelisted model has a full rolling window), a
+/// uniformly random whitelisted model is moved to the front of the serving
+/// order — every whitelisted model has an equal chance. This keeps gathering
+/// fresh samples for all models instead of only ever serving the fastest.
+/// The rest of the ranked list stays behind the pick as the failure fallback.
 public final class RankedModelBackend: CorrectionBackend, @unchecked Sendable {
 
     private let models: [String]
     private let makeBackend: (String) -> any CorrectionBackend
     private let estimatedSeconds: (String) -> Double?
     private let onAttempt: (String, String?) -> Void
+    private let exploreChance: () -> Double
+    private let randomNumber: () -> Double
     private let lock = NSLock()
     private var lastServingModel: String?
 
@@ -30,16 +40,23 @@ public final class RankedModelBackend: CorrectionBackend, @unchecked Sendable {
     ///     a fixed reference length (nil = no data at all).
     ///   - onAttempt: told the outcome of every attempt: the model, and a
     ///     failure message (nil when the model answered).
+    ///   - exploreChance: probability that this request explores a random
+    ///     whitelisted model instead of the fastest (0 = never explore).
+    ///   - randomNumber: uniform random in [0, 1); injectable for tests.
     public init(
         models: [String],
         makeBackend: @escaping (String) -> any CorrectionBackend,
         estimatedSeconds: @escaping (String) -> Double?,
-        onAttempt: @escaping (String, String?) -> Void = { _, _ in }
+        onAttempt: @escaping (String, String?) -> Void = { _, _ in },
+        exploreChance: @escaping () -> Double = { 0 },
+        randomNumber: @escaping () -> Double = { Double.random(in: 0..<1) }
     ) {
         self.models = models
         self.makeBackend = makeBackend
         self.estimatedSeconds = estimatedSeconds
         self.onAttempt = onAttempt
+        self.exploreChance = exploreChance
+        self.randomNumber = randomNumber
     }
 
     public var displayName: String { "Ranked model whitelist" }
@@ -60,7 +77,11 @@ public final class RankedModelBackend: CorrectionBackend, @unchecked Sendable {
     }
 
     public func correct(text: String, prompt: String, sharedPrompt: String) async throws -> String {
-        let ordered = rankedModels()
+        var ordered = rankedModels()
+        if let pick = explorationPick() {
+            ordered.removeAll { $0 == pick }
+            ordered.insert(pick, at: 0)
+        }
         guard !ordered.isEmpty else { throw CorrectionError.notConfigured }
         var lastError: Error = CorrectionError.notConfigured
         for model in ordered {
@@ -92,6 +113,18 @@ public final class RankedModelBackend: CorrectionBackend, @unchecked Sendable {
         lock.lock()
         lastServingModel = model
         lock.unlock()
+    }
+
+    /// Uniformly random whitelisted model when the exploration roll succeeds
+    /// (every whitelisted model has an equal chance); nil when exploration is
+    /// disabled or the roll loses. The picked model is only moved to the front
+    /// of the order — the ranked list behind it still serves as fallback.
+    private func explorationPick() -> String? {
+        guard models.count > 1 else { return nil }
+        let chance = min(max(exploreChance(), 0), 1)
+        guard chance > 0, randomNumber() < chance else { return nil }
+        let index = min(Int(randomNumber() * Double(models.count)), models.count - 1)
+        return models[index]
     }
 
     /// Whitelist ordered for serving: models WITHOUT their own measured

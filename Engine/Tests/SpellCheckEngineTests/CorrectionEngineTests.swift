@@ -399,6 +399,34 @@ struct ResponseTimeEstimatorTests {
         #expect(abs(estimator.estimate(model: "m", inputLength: 500)! - 1.5) < 0.01)
     }
 
+    @Test func explorationChanceIsOneMinusProgress() {
+        // The spreadsheet spec: progress = SUM(samples) / (modelCount * 100),
+        // random chance = 1 - progress. With 40 + 1 + 8 = 49 samples across
+        // 3 whitelisted models: 49/300 = 16.3% progress -> 83.7% (~84%) chance.
+        let estimator = ResponseTimeEstimator(fileURL: nil)
+        // Nothing recorded yet: progress 0 -> explore with 100% chance.
+        #expect(estimator.explorationChance(models: ["a", "b", "c"]) == 1)
+        for _ in 0..<40 { estimator.record(model: "a", inputLength: 100, seconds: 2) }
+        estimator.record(model: "b", inputLength: 100, seconds: 2)
+        for _ in 0..<8 { estimator.record(model: "c", inputLength: 100, seconds: 2) }
+        let chance = estimator.explorationChance(models: ["a", "b", "c"])
+        #expect(abs(chance - (1 - 49.0 / 300.0)) < 0.001)
+    }
+
+    @Test func explorationChanceDropsToZeroWhenAllWhitelistedModelsAreFull() {
+        let estimator = ResponseTimeEstimator(fileURL: nil)
+        for _ in 0..<100 { estimator.record(model: "a", inputLength: 100, seconds: 2) }
+        for _ in 0..<100 { estimator.record(model: "b", inputLength: 100, seconds: 2) }
+        #expect(estimator.explorationChance(models: ["a", "b"]) == 0)
+        // Rolling window: a 101st sample keeps the count at 100 -> still 0.
+        estimator.record(model: "a", inputLength: 100, seconds: 2)
+        #expect(estimator.explorationChance(models: ["a", "b"]) == 0)
+        // Samples of models OUTSIDE the whitelist do not count.
+        estimator.record(model: "other", inputLength: 100, seconds: 2)
+        #expect(estimator.explorationChance(models: ["a", "b"]) == 0)
+        #expect(estimator.explorationChance(models: []) == 0)
+    }
+
     @Test func ownSamplesBeatGlobalFallback() {
         let estimator = ResponseTimeEstimator(fileURL: nil)
         estimator.record(model: "flash", inputLength: 1000, seconds: 1)
