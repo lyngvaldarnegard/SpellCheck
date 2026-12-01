@@ -343,6 +343,62 @@ struct ResponseTimeEstimatorTests {
         #expect(abs(longer! - 2.0) < 0.4)
     }
 
+    @Test func shortInputKeepsTheLearnedBaseLatency() {
+        // The user's case: editing a single word must not produce a near-zero
+        // revolution. Samples at 1000 chars/3 s and 3000 chars/7 s imply a
+        // 2 s fixed overhead + 0.002 s/char, so a 5-char word estimates at
+        // ~1 s — not 0.01 s (which made the ring spin round and round).
+        let estimator = ResponseTimeEstimator(fileURL: nil)
+        estimator.record(model: "m", inputLength: 1000, seconds: 3)
+        estimator.record(model: "m", inputLength: 3000, seconds: 7)
+        let word = estimator.estimate(model: "m", inputLength: 5)
+        #expect(word != nil)
+        #expect(abs(word! - 1.0) < 0.1)
+    }
+
+    @Test func longInputsStillScaleWithLength() {
+        let estimator = ResponseTimeEstimator(fileURL: nil)
+        estimator.record(model: "m", inputLength: 1000, seconds: 3)
+        estimator.record(model: "m", inputLength: 3000, seconds: 7)
+        // base 1 s + 0.002 s/char: 6000 chars ≈ 13 s.
+        let estimate = estimator.estimate(model: "m", inputLength: 6000)
+        #expect(abs(estimate! - 13.0) < 0.5)
+    }
+
+    @Test func baseSurvivesASlowOutlier() {
+        // 7 clean samples on the line seconds = 2 + 0.002*length, plus one
+        // 90 s network-stall outlier: the IQM trims the outlier's pairwise
+        // slopes and its residual, so the short-text base stays ~2 s.
+        let estimator = ResponseTimeEstimator(fileURL: nil)
+        for (length, seconds) in [(100, 2.2), (300, 2.6), (600, 3.2), (1000, 4.0),
+                                  (2000, 6.0), (3000, 8.0), (4000, 10.0)] {
+            estimator.record(model: "m", inputLength: length, seconds: seconds)
+        }
+        estimator.record(model: "m", inputLength: 5000, seconds: 90)
+        let word = estimator.estimate(model: "m", inputLength: 10)
+        #expect(abs(word! - 2.0) < 0.5)
+    }
+
+    @Test func fallbackAcrossModelsKeepsTheBaseLatency() {
+        let estimator = ResponseTimeEstimator(fileURL: nil)
+        estimator.record(model: "a", inputLength: 1000, seconds: 3)
+        estimator.record(model: "a", inputLength: 3000, seconds: 7)
+        // A model without own samples learns the base from all models too.
+        let word = estimator.estimate(model: "b", inputLength: 5)
+        #expect(word != nil)
+        #expect(abs(word! - 1.0) < 0.1)
+    }
+
+    @Test func singleLengthSamplesFallBackToProportionalRates() {
+        // All samples at one length: no slope can be separated from the base,
+        // so the estimate stays purely proportional (IQM of the rates).
+        let estimator = ResponseTimeEstimator(fileURL: nil)
+        estimator.record(model: "m", inputLength: 1000, seconds: 2)
+        estimator.record(model: "m", inputLength: 1000, seconds: 4)
+        #expect(abs(estimator.estimate(model: "m", inputLength: 1000)! - 3.0) < 0.01)
+        #expect(abs(estimator.estimate(model: "m", inputLength: 500)! - 1.5) < 0.01)
+    }
+
     @Test func ownSamplesBeatGlobalFallback() {
         let estimator = ResponseTimeEstimator(fileURL: nil)
         estimator.record(model: "flash", inputLength: 1000, seconds: 1)

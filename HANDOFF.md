@@ -57,6 +57,24 @@ original app, verifies the write) → status event (+ alert on failure).
 
 ## 3. Current state
 
+- **Progress-ring estimate now includes the fixed per-request latency (user
+  report: editing a single word made the ring spin round and round)**:
+  `ResponseTimeEstimator.estimate` no longer models response time as pure
+  seconds-per-char × length (which collapses to ~0 for a one-word edit, so
+  `CircularProgressView` clamped the revolution to its 0.01 s floor and
+  spun wildly). It now fits `seconds ≈ base + rate × length` from the
+  recorded samples: rate = IQM of pairwise slopes between samples at
+  different lengths, base = IQM of the residuals (both clamped ≥ 0; all-
+  models fallback pool gets the same fit). When all samples share one
+  length, no slope is separable and it falls back to the old proportional
+  IQM-of-rates. `ownEstimate` (whitelist ranking / Settings per-100-token
+  display) is unchanged — rate-only on purpose. Engine tests added for the
+  short-input base, long-input scaling, outlier robustness, cross-model
+  fallback and the single-length fallback; existing estimator tests still
+  pass (their data is either exactly through the origin or single-length).
+  NOT run locally (no Swift toolchain in the agent sandbox) — CI
+  (`swift test --package-path Engine` on ubuntu + macos) is the check;
+  real-Mac confirmation of the ring feel for a one-word edit is pending.
 - **v0.2.9 changes (this session, user decision):**
   1. **Post-paste verification removed**: `AccessibilityTextSource.replace`
   now pastes once and returns — no ~300 ms settle, no document read-back

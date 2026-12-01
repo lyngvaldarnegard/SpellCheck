@@ -6,6 +6,21 @@ Sigurd's macOS menu-bar app that corrects text in any app: select text (or place
 
 The app was built by a different chat (Vibe Nuage Agent). The Vibe chat's job: hold the standing context and build the next-phase prompt with the prompt-bygger skill.
 
+## Status (current session — progress-ring estimate learns the fixed per-request latency)
+
+- User report: editing a **single word** made the cursor ring spin round and
+  round instead of estimating the duration. Root cause:
+  `ResponseTimeEstimator.estimate` was pure `IQM(s/char) × length` → a 5-char
+  word got a ~0.01–0.05 s revolution (the ring's animation floor), i.e. an
+  indeterminate blur. Fix on the task branch: `estimate` now fits
+  `seconds ≈ base + rate × length` (rate = IQM of pairwise slopes across
+  sample lengths, base = IQM of residuals, clamped ≥ 0; same fit for the
+  all-models fallback; single-length sample sets fall back to the old
+  proportional model). A one-word edit now gets the learned base latency
+  (~1–3 s per revolution). `ownEstimate`/Settings ranking unchanged
+  (rate-only per 100 tokens, deliberate). Engine tests added; not run
+  locally (no Swift in sandbox) — CI runs them; real-Mac feel pending.
+
 ## Status (22.11.2026 — v1.1.11 shipped; obsolete CGEventPostToPid was the App-build CI blocker)
 
 - **v1.1.10 (18.11, issue #19 hardening round 2):** layer-4 fallback waits ~2.5 s for the clipboard, presses Edit > Copy via AX at ~600 ms, re-posts ⌘C at ~1 s.

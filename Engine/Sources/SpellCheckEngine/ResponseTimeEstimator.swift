@@ -5,14 +5,21 @@ import Foundation
 ///
 /// One sample is recorded per successful request: the captured text's length
 /// and the observed response time, attributed to the model that served it.
-/// The estimate assumes response time scales roughly with input length
-/// (the user's observation) and uses the INTER-QUARTILE MEAN (IQM) of the
-/// seconds-per-character rates: the top and bottom quarters of the sorted
-/// rates are discarded and the middle half is averaged. This uses more of
-/// the data than a plain median (smoother estimates) while still trimming
-/// slow outliers (network stalls, capacity hiccups). Samples persist across
-/// launches in a small JSON file; nothing sensitive (no text, no prompts,
-/// no keys) is ever stored — only numbers.
+/// The estimate fits `seconds ≈ base + rate × length`: every request carries
+/// a fixed overhead (network round trip, queueing, first token) that does
+/// NOT shrink with the input, so a pure seconds-per-character rate collapses
+/// to near zero for short texts (a one-word edit) and the progress ring
+/// would spin many revolutions per second. The rate is the INTER-QUARTILE
+/// MEAN (IQM) of the pairwise slopes between samples at different lengths
+/// and the base is the IQM of the residuals `seconds − rate × length`
+/// (clamped at zero): the top and bottom quarters of the sorted values are
+/// discarded and the middle half is averaged, which uses more of the data
+/// than a plain median while still trimming slow outliers (network stalls,
+/// capacity hiccups). When all samples share a single length, no slope can
+/// be separated from the base and the fit falls back to the pure
+/// proportional IQM-of-rates model. Samples persist across launches in a
+/// small JSON file; nothing sensitive (no text, no prompts, no keys) is
+/// ever stored — only numbers.
 public final class ResponseTimeEstimator: @unchecked Sendable {
 
     private struct Sample: Codable {
@@ -76,9 +83,11 @@ public final class ResponseTimeEstimator: @unchecked Sendable {
         persist()
     }
 
-    /// Estimated response time in seconds for a request of the given length.
+    /// Estimated response time in seconds for a request of the given length:
+    /// the learned `base + rate × length` fit, so even a one-word edit gets
+    /// the model's real fixed overhead instead of a near-zero revolution.
     /// Uses this model's own samples; a model with no samples yet falls back
-    /// to the rate learned across ALL recorded models (per the user's spec),
+    /// to the fit learned across ALL recorded models (per the user's spec),
     /// so only the very first requests ever — with no data at all — return
     /// nil (the caller then uses one full ring revolution per second).
     public func estimate(model: String, inputLength: Int) -> Double? {
@@ -89,18 +98,41 @@ public final class ResponseTimeEstimator: @unchecked Sendable {
             ? store.models.values.flatMap { $0 }.suffix(Self.maxSamplesPerModel)
             : []
         let samples = own.isEmpty ? Array(fallback) : own
-        guard !samples.isEmpty else { return nil }
-        // Inter-quartile mean of the seconds-per-character rates, scaled to
-        // this request's length. With very few samples nothing is trimmed
-        // (a plain mean), which is the IQM's natural small-n behavior.
-        let rates = samples
-            .map { $0.seconds / Double(max($0.length, 1)) }
-            .sorted()
-        let trim = rates.count / 4
-        let kept = trim > 0 ? rates[trim..<(rates.count - trim)] : rates[...]
-        let rate = kept.reduce(0, +) / Double(kept.count)
+        guard let fit = Self.fit(samples) else { return nil }
         // No clamping (user decision): the raw learned estimate is used.
-        return rate * Double(max(inputLength, 1))
+        return fit.base + fit.rate * Double(max(inputLength, 1))
+    }
+
+    /// Robust linear fit of the samples: `seconds ≈ base + rate × length`.
+    /// The rate is the IQM of the pairwise slopes between samples at
+    /// different lengths; the base is the IQM of the residuals
+    /// `seconds − rate × length`. Both are clamped at zero. When every
+    /// sample has the same length no slope can be separated from the base,
+    /// so the fit degrades to the pure proportional IQM-of-rates model
+    /// (base = 0). With very few values nothing is trimmed (a plain mean),
+    /// which is the IQM's natural small-n behavior.
+    private static func fit(_ samples: [Sample]) -> (base: Double, rate: Double)? {
+        guard !samples.isEmpty else { return nil }
+        var slopes: [Double] = []
+        for i in samples.indices {
+            for j in samples.indices where samples[j].length > samples[i].length {
+                let deltaLength = Double(samples[j].length - samples[i].length)
+                slopes.append((samples[j].seconds - samples[i].seconds) / deltaLength)
+            }
+        }
+        guard !slopes.isEmpty else {
+            let rates = samples
+                .map { $0.seconds / Double(max($0.length, 1)) }
+                .sorted()
+            let rate = Self.mean(of: Self.interQuartileRange(of: rates))
+            return (0, max(rate, 0))
+        }
+        let rate = max(Self.mean(of: Self.interQuartileRange(of: slopes.sorted())), 0)
+        let residuals = samples
+            .map { $0.seconds - rate * Double($0.length) }
+            .sorted()
+        let base = max(Self.mean(of: Self.interQuartileRange(of: residuals)), 0)
+        return (base, rate)
     }
 
     /// Learned statistics for every tracked model, ranked by inter-quartile
@@ -134,9 +166,12 @@ public final class ResponseTimeEstimator: @unchecked Sendable {
         }
     }
 
-    /// Like `estimate`, but returns nil when this model has no samples of its
-    /// own (no all-models fallback). Used for ranking: models without their
-    /// own measured times are explored first so they earn a real number.
+    /// Rate-only estimate (no base latency), used for the whitelist speed
+    /// ranking, which compares models by seconds per 100 tokens — the same
+    /// number shown in Settings → Response Times. Returns nil when this
+    /// model has no samples of its own (no all-models fallback): models
+    /// without their own measured times are explored first so they earn a
+    /// real number.
     public func ownEstimate(model: String, inputLength: Int) -> Double? {
         lock.lock()
         defer { lock.unlock() }
