@@ -6,6 +6,20 @@ Sigurd's macOS menu-bar app that corrects text in any app: select text (or place
 
 The app was built by a different chat (Vibe Nuage Agent). The Vibe chat's job: hold the standing context and build the next-phase prompt with the prompt-bygger skill.
 
+## Status (current session — model price display in the whitelist)
+
+- Sigurd asked: show cost per model in the whitelist (average of input and
+  output price) to help choose which models to whitelist; prices maintained
+  in a separate GitHub document sourced from
+  https://docs.mistral.ai/inference/pricing.
+- Implemented on `vibe/model-pricing-6068e8`: new `docs/model-pricing.json`
+  (USD per 1M tokens, keyed by API model id, seeded 2026-12-02 from the
+  Mistral pricing page); new `ModelPricing` in Engine (`parse`/`fetch` from
+  raw.githubusercontent main/`average`/`format`) + Engine tests; `ModelWhitelistField`
+  in SettingsView shows "$X / 1M tokens avg" next to each model, fetched only
+  when the base URL host ends in `mistral.ai`, silent on failure. No Swift in
+  sandbox — CI runs Engine tests + App build; real-Mac look pending.
+
 ## Status (current session — progress-ring estimate learns the fixed per-request latency)
 
 - User report: editing a **single word** made the cursor ring spin round and

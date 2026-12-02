@@ -1,0 +1,17 @@
+{
+  "source": "https://docs.mistral.ai/inference/pricing",
+  "currency": "USD",
+  "unit": "per 1M tokens",
+  "updated": "2026-12-02",
+  "notes": "Prices in USD per 1M tokens (input / output), maintained manually from the source page. The app fetches this document at runtime and shows the average of input and output next to each matching model in the Settings model whitelist. Add pinned model IDs (e.g. mistral-large-2411) as separate keys when needed. Regional (EU) inference costs +10%. Cached input is billed separately and is not included here.",
+  "models": {
+    "mistral-large-latest": { "input": 0.7, "output": 2.1 },
+    "mistral-small-latest": { "input": 0.15, "output": 0.6 },
+    "magistral-medium-latest": { "input": 2.0, "output": 5.0 },
+    "magistral-small-latest": { "input": 0.5, "output": 1.5 },
+    "ministral-3b-latest": { "input": 0.1, "output": 0.1 },
+    "ministral-8b-latest": { "input": 0.15, "output": 0.15 },
+    "ministral-14b-latest": { "input": 0.2, "output": 0.2 },
+    "mistral-7b-instruct": { "input": 0.25, "output": 0.25 }
+  }
+}
