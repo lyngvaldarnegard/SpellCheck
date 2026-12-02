@@ -551,3 +551,15 @@ open until the user re-tests repeatedly in Notion. v0.2.4 also enlarges the
   were translated to English retroactively.)
 - Never claim the app is tested on the user's behalf; his verdict on the real
   Mac is ground truth over any green suite.
+
+---
+
+**ROLLBACK NOTE (02.12.2026):** main was reset to 6d2ea3f (v1.1.15, the last
+user-confirmed working build) because v1.1.16–v1.1.18 introduced a reported
+regression (app quits after shortcut+Enter; root cause NOT yet identified —
+run-path files diff-identical to v1.1.15, needs the user's crash log) while
+the user has exams. All v1.1.16–v1.1.18 work is preserved on branch
+`archive/pre-rollback-v1.1.18` and tags v1.1.16/v1.1.17/v1.1.18. appcast on
+main points back to v1.1.15 so Sparkle will not offer the broken builds.
+Do NOT re-merge the archive branch until the quit regression is root-caused
+and fixed.
