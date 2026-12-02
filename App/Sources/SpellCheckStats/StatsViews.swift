@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 import SpellCheckCore
 import SpellCheckEngine
@@ -5,7 +6,7 @@ import SpellCheckEngine
 /// The whitelist try-order keys for a settings snapshot: every source's
 /// whitelisted models keyed "<host>/<model>", de-duplicated.
 public enum WhitelistKeys {
-    public static func keys(for settings: Settings) -> [String] {
+    public static func keys(for settings: SpellCheckCore.Settings) -> [String] {
         var seen = Set<String>()
         return settings.apiSources.flatMap { source in
             source.whitelistedModels
