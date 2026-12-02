@@ -24,40 +24,19 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("API") {
-                providerPresets
-                SecureField("API Key", text: $settings.apiKey)
-                    .textContentType(.password)
-                TextField("API Base URL", text: $settings.baseURL)
-                ModelPickerField(
-                    label: "Model",
-                    placeholder: "Model (e.g. mistral-small-latest)",
-                    selection: $settings.model,
-                    apiKey: settings.apiKey,
-                    baseURL: settings.baseURL,
-                    autoSelectFirstWhenUnlisted: true
-                )
-                .id("primary-\(settings.baseURL)")
-                ModelPickerField(
-                    label: "Backup model (optional)",
-                    placeholder: "Backup model (e.g. mistral-small-latest)",
-                    selection: $settings.backupModel,
-                    apiKey: settings.apiKey,
-                    baseURL: settings.baseURL,
-                    autoSelectFirstWhenUnlisted: false
-                )
-                .id("backup-\(settings.baseURL)")
-                Text("If a request to the primary model fails temporarily (capacity, rate limit, server error) or returns an unusable response, the same request is retried once with the backup model. Leave empty to disable.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                ModelWhitelistField(
-                    selection: $settings.whitelistedModels,
-                    apiKey: settings.apiKey,
-                    baseURL: settings.baseURL,
-                    onFetched: { models in controller.purgeUnknownModels?(models) }
-                )
-                .id("whitelist-\(settings.baseURL)")
-                Text("All text editing runs through this API. Get a key at your provider's dashboard (e.g. console.mistral.ai).")
+            Section("API sources") {
+                ForEach($settings.apiSources) { $source in
+                    apiSourceView($source)
+                        .id("source-\(source.id)")
+                }
+                HStack {
+                    Button("Add API source") {
+                        settings.apiSources.append(APISource())
+                    }
+                    .controlSize(.small)
+                    Spacer()
+                }
+                Text("Each source has its own key, base URL and model whitelist. Every whitelisted model across all sources joins one pool: each request is served from the fastest one (learned response times), failures fall through to the next — even across providers. The same model hosted by two providers appears as two entries. Get a key at your provider's dashboard (e.g. console.mistral.ai).")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -158,8 +137,19 @@ struct SettingsView: View {
     /// them, and a re-whitelisted model's learned history returns instantly.
     @ViewBuilder
     private var responseTimes: some View {
+        // The serving pool: every whitelisted model of every API source,
+        // keyed "<host>/<model>" so the same model from different providers
+        // is a separate row.
+        var seen = Set<String>()
+        let whitelist = settings.apiSources.flatMap { source in
+            source.whitelistedModels
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+                .map { source.modelKey($0) }
+        }
+        .filter { seen.insert($0).inserted }
         let rows = ResponseTimeList.rows(
-            whitelist: settings.whitelistedModels,
+            whitelist: whitelist,
             statistics: controller.responseTimeStats?() ?? []
         )
         if rows.isEmpty {
@@ -187,7 +177,7 @@ struct SettingsView: View {
             // Explicit height (GeometryReader inside a Form otherwise
             // collapses and the legend below overlaps the last row).
             .frame(height: CGFloat(rows.count) * 64 + 4)
-            Text("With a model whitelist, every whitelisted model is listed in the order it is tried: models not timed yet first, then fastest first. If one fails, the next is tried. Box = Q1–Q3 · line = median · red dot = IQM, in seconds per 100 tokens. Failures are remembered until the app quits; reopen Settings to refresh results.")
+            Text("Every whitelisted model of every API source is listed in the order it is tried: models not timed yet first, then fastest first; the same model from different providers is a separate row (see the host label). If one fails, the next is tried. Box = Q1–Q3 · line = median · red dot = IQM, in seconds per 100 tokens. Failures are remembered until the app quits; reopen Settings to refresh results.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
@@ -201,12 +191,19 @@ struct SettingsView: View {
     ) -> some View {
         let failure = controller.modelStatusLog?.lastFailure(for: row.model)
         let answeredLast = controller.modelStatusLog?.lastAnsweringModel == row.model
+        let parsed = APISource.parseModelKey(row.model)
+        let modelName = parsed?.model ?? row.model
         return HStack(alignment: .center, spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(row.model)
+                Text(modelName)
                     .font(.body.weight(.semibold))
                     .lineLimit(1)
                     .truncationMode(.middle)
+                if let host = parsed?.host {
+                    Text("hosted by \(host)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
                 if let stat = row.statistics {
                     Text("\(stat.sampleCount) samples · IQM \(SecondsFormat.string(stat.interQuartileMeanSeconds))")
                         .font(.footnote)
@@ -238,23 +235,40 @@ struct SettingsView: View {
         }
     }
 
-    private var providerPresets: some View {
-        HStack(spacing: 8) {
-            Text("Provider")
-            Spacer()
-            ForEach(APIProvider.allCases) { preset in
-                Button(preset.displayName) {
-                    applyPreset(preset)
+    /// One API source: provider presets, key, base URL, remove button and
+    /// that source's model whitelist (with per-model prices).
+    private func apiSourceView(_ source: Binding<APISource>) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Text(source.wrappedValue.displayName)
+                    .font(.body.weight(.semibold))
+                Spacer()
+                ForEach(APIProvider.allCases) { preset in
+                    Button(preset.displayName) {
+                        source.wrappedValue.baseURL = preset.baseURL
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                if settings.apiSources.count > 1 {
+                    Button("Remove", role: .destructive) {
+                        settings.apiSources.removeAll { $0.id == source.wrappedValue.id }
+                    }
+                    .controlSize(.small)
+                }
             }
+            SecureField("API Key", text: source.apiKey)
+                .textContentType(.password)
+            TextField("API Base URL", text: source.baseURL)
+            ModelWhitelistField(
+                selection: source.whitelistedModels,
+                apiKey: source.wrappedValue.apiKey,
+                baseURL: source.wrappedValue.baseURL,
+                providerKey: source.wrappedValue.provider?.rawValue ?? source.wrappedValue.host,
+                onFetched: { models in controller.purgeUnknownModels?(source.wrappedValue.host, models) }
+            )
+            .id("whitelist-\(source.wrappedValue.id)")
         }
-    }
-
-    private func applyPreset(_ preset: APIProvider) {
-        settings.baseURL = preset.baseURL
-        settings.model = preset.defaultModel
     }
 
     private func saveSettings() async {
@@ -267,85 +281,6 @@ struct SettingsView: View {
         } catch {
             saveState = .idle
             saveError = error.localizedDescription
-        }
-    }
-}
-
-/// One model field with the full "Fetch models" experience: fetches the
-/// provider's model list (`GET {base}/models`), shows a picker once fetched,
-/// and always keeps manual entry available (when the list has not been
-/// fetched, or for a model the list does not contain).
-///
-/// Used for BOTH the primary and the backup model, so the backup gets the
-/// same fetch/select workflow as the primary. Fetching never overwrites the
-/// user's saved model unless `autoSelectFirstWhenUnlisted` is set (primary
-/// keeps its long-standing behavior; the backup never auto-changes).
-private struct ModelPickerField: View {
-    let label: String
-    let placeholder: String
-    @Binding var selection: String
-    let apiKey: String
-    let baseURL: String
-    let autoSelectFirstWhenUnlisted: Bool
-
-    @State private var availableModels: [String] = []
-    @State private var isFetching = false
-    @State private var fetchError: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                if availableModels.isEmpty {
-                    TextField(placeholder, text: $selection)
-                } else {
-                    Picker(label, selection: $selection) {
-                        ForEach(availableModels, id: \.self) { model in
-                            Text(model).tag(model)
-                        }
-                        if !selection.isEmpty && !availableModels.contains(selection) {
-                            Text("\(selection) (custom)").tag(selection)
-                        }
-                    }
-                }
-                Button(isFetching ? "Fetching…" : "Fetch models") {
-                    fetchModels()
-                }
-                .disabled(isFetching)
-            }
-            if let fetchError {
-                Text(fetchError)
-                    .font(.footnote)
-                    .foregroundStyle(.red)
-            } else if !availableModels.isEmpty {
-                Text("\(availableModels.count) models available from this API")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private func fetchModels() {
-        isFetching = true
-        fetchError = nil
-        let apiKey = apiKey
-        let baseURL = baseURL
-        Task {
-            do {
-                let models = try await ModelCatalog.fetchModels(apiKey: apiKey, baseURL: baseURL)
-                await MainActor.run {
-                    availableModels = models
-                    if autoSelectFirstWhenUnlisted, let first = models.first,
-                       !models.contains(selection) {
-                        selection = first
-                    }
-                    isFetching = false
-                }
-            } catch {
-                await MainActor.run {
-                    fetchError = CorrectionEngine.message(for: error)
-                    isFetching = false
-                }
-            }
         }
     }
 }
@@ -461,6 +396,8 @@ private struct ModelWhitelistField: View {
     @Binding var selection: [String]
     let apiKey: String
     let baseURL: String
+    /// Provider key for price lookup ("mistral", "deepSeek", … or the host).
+    let providerKey: String
     var onFetched: ([String]) -> Void = { _ in }
 
     @State private var availableModels: [String] = []
@@ -469,9 +406,10 @@ private struct ModelWhitelistField: View {
     /// The fetched list can be huge: collapsed by default, only the
     /// whitelisted models are shown; expand to check more.
     @State private var showAllModels = false
-    /// Per-model prices from docs/model-pricing.json (Mistral only),
-    /// shown as the average of input and output next to each model.
-    @State private var prices: [String: ModelPricing.Document.Entry] = [:]
+    /// The pricing document (docs/model-pricing.json), fetched once; prices
+    /// are looked up per (provider, model) — shown as the average of input
+    /// and output next to each model.
+    @State private var priceDocument: ModelPricing.Document?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -500,7 +438,8 @@ private struct ModelWhitelistField: View {
                     )) {
                         HStack(spacing: 8) {
                             Text(model)
-                            if let entry = prices[model] {
+                            if let doc = priceDocument,
+                               let entry = ModelPricing.entry(for: model, providerKey: providerKey, in: doc) {
                                 Text(ModelPricing.format(average: ModelPricing.average(entry)) + " avg")
                                     .font(.footnote)
                                     .foregroundStyle(.secondary)
@@ -530,8 +469,8 @@ private struct ModelWhitelistField: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
-            if !prices.isEmpty {
-                Text("Prices are the average of input and output per 1M tokens from docs/model-pricing.json (Mistral pricing page).")
+            if let doc = priceDocument, !doc.models.isEmpty {
+                Text("Prices are the average of input and output per 1M tokens from docs/model-pricing.json (provider-aware).")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -540,12 +479,14 @@ private struct ModelWhitelistField: View {
     }
 
     private func loadPrices() async {
-        guard let host = URL(string: baseURL)?.host?.lowercased(), host.hasSuffix("mistral.ai") else { return }
+        // Local servers have no entry in the pricing document — skip the fetch.
+        let host = URL(string: baseURL)?.host?.lowercased() ?? ""
+        guard !host.isEmpty, host != "localhost", !host.hasSuffix("127.0.0.1") else { return }
         do {
-            let fetched = try await ModelPricing.fetch()
-            await MainActor.run { prices = fetched }
+            let doc = try await ModelPricing.fetchDocument()
+            await MainActor.run { priceDocument = doc }
         } catch {
-            prices = [:]
+            priceDocument = nil
         }
     }
 
@@ -662,7 +603,7 @@ final class SettingsWindowController: NSWindowController {
     /// Called with the provider's freshly fetched model list so samples for
     /// models the provider no longer serves can be purged (set by
     /// AppDelegate).
-    var purgeUnknownModels: (([String]) -> Void)?
+    var purgeUnknownModels: ((String, [String]) -> Void)?
     /// Which model answered last and which failed (set by AppDelegate).
     var modelStatusLog: ModelStatusLog?
 

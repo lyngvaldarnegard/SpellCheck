@@ -8,14 +8,15 @@ struct SettingsTests {
         let settings = Settings.default
         #expect(settings.hotKey == .default)
         #expect(settings.hotKey.description == "⌥L")
-        #expect(settings.apiKey.isEmpty)
+        #expect(settings.apiSources.count == 1)
+        #expect(settings.apiSources[0].apiKey.isEmpty)
         #expect(settings.prompts.isEmpty)
         #expect(!settings.didSeedDefaultPrompts)
     }
 
     @Test func settingsRoundTripThroughJSON() throws {
         var settings = Settings.default
-        settings.apiKey = "sk-test"
+        settings.apiSources[0].apiKey = "sk-test"
         settings.prompts = [Prompt(name: "Pirate", prompt: "Rewrite as a pirate", icon: PromptIcon.pen.rawValue)]
         let data = try JSONEncoder().encode(settings)
         let decoded = try JSONDecoder().decode(Settings.self, from: data)
@@ -35,19 +36,19 @@ struct SettingsTests {
         #expect(shared.contains("translation"))
         #expect(shared.lowercased().contains("only the finished text"))
         #expect(Settings.default.sharedPrompt == shared)
-        #expect(Settings.default.backupModel.isEmpty)
+        #expect(Settings.default.apiSources[0].whitelistedModels.isEmpty)
     }
 
-    @Test func sharedPromptAndBackupModelRoundTripThroughJSON() throws {
+    @Test func sharedPromptAndWhitelistRoundTripThroughJSON() throws {
         var settings = Settings.default
-        settings.apiKey = "sk-test"
+        settings.apiSources[0].apiKey = "sk-test"
         settings.sharedPrompt = "Svar alltid på norsk."
-        settings.backupModel = "mistral-small-latest"
+        settings.apiSources[0].whitelistedModels = ["mistral-small-latest"]
         settings.prompts = [Prompt(name: "Pirate", prompt: "Rewrite as a pirate")]
         let decoded = try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(settings))
         #expect(decoded == settings)
         #expect(decoded.sharedPrompt == "Svar alltid på norsk.")
-        #expect(decoded.backupModel == "mistral-small-latest")
+        #expect(decoded.apiSources[0].whitelistedModels == ["mistral-small-latest"])
         #expect(decoded.prompts.first?.name == "Pirate")
     }
 
@@ -55,22 +56,19 @@ struct SettingsTests {
         // A settings.json written by a version before the shared prompt existed.
         var dict = try JSONSerialization.jsonObject(with: JSONEncoder().encode(Settings.default)) as? [String: Any] ?? [:]
         dict.removeValue(forKey: "sharedPrompt")
-        dict.removeValue(forKey: "backupModel")
-        dict["apiKey"] = "sk-keep-me"
         let data = try JSONSerialization.data(withJSONObject: dict)
         let decoded = try JSONDecoder().decode(Settings.self, from: data)
         #expect(decoded.sharedPrompt == Settings.defaultSharedPrompt)
-        #expect(decoded.backupModel.isEmpty)
-        #expect(decoded.apiKey == "sk-keep-me")
+        #expect(decoded.apiSources.count == 1)
     }
 
     @Test func editedSharedPromptSurvivesMigration() throws {
         var settings = Settings.default
         settings.sharedPrompt = "Always keep legal terms in full."
-        settings.backupModel = "mistral-small-latest"
+        settings.apiSources[0].whitelistedModels = ["mistral-small-latest"]
         let migrated = settings.migrated()
         #expect(migrated.sharedPrompt == "Always keep legal terms in full.")
-        #expect(migrated.backupModel == "mistral-small-latest")
+        #expect(migrated.apiSources[0].whitelistedModels == ["mistral-small-latest"])
         let decoded = try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(migrated))
         #expect(decoded.sharedPrompt == "Always keep legal terms in full.")
     }
@@ -109,9 +107,11 @@ struct SettingsTests {
         }
         """
         let decoded = try JSONDecoder().decode(Settings.self, from: Data(json.utf8))
-        #expect(decoded.apiKey == "sk-keep-me")
-        #expect(decoded.model == "mistral-small-latest")
-        #expect(decoded.baseURL == "https://api.mistral.ai/v1")
+        #expect(decoded.apiSources.count == 1)
+        #expect(decoded.apiSources[0].apiKey == "sk-keep-me")
+        #expect(decoded.apiSources[0].baseURL == "https://api.mistral.ai/v1")
+        // Legacy model/backup seed the whitelist when it was empty.
+        #expect(decoded.apiSources[0].whitelistedModels == ["mistral-small-latest"])
         #expect(decoded.launchAtLogin == true)
         #expect(decoded.menuBarIconStyle == "omega")
         #expect(decoded.prompts.map(\.name) == ["Juss"])
@@ -131,7 +131,8 @@ struct SettingsTests {
         let decoded = try JSONDecoder().decode(Settings.self, from: Data(json.utf8))
         let migrated = decoded.migrated()
         #expect(migrated.hotKey == .default)
-        #expect(migrated.apiKey == "sk-keep-me")
+        #expect(migrated.apiSources[0].apiKey == "sk-keep-me")
+        #expect(migrated.apiSources[0].whitelistedModels == ["m"])
         #expect(migrated.prompts.map(\.name) == Prompt.defaultPrompts.map(\.name))
         #expect(migrated.didSeedDefaultPrompts)
     }
@@ -175,7 +176,7 @@ struct SettingsTests {
         }
         """
         let decoded = try JSONDecoder().decode(Settings.self, from: Data(json.utf8))
-        #expect(decoded.apiKey == "sk-keep-me")
+        #expect(decoded.apiSources[0].apiKey == "sk-keep-me")
         #expect(decoded.prompts.map(\.name) == ["Allvit", "Juss"])
         #expect(decoded.prompts[0].prompt.contains("«skatteloven»"))
     }
@@ -198,7 +199,7 @@ struct SettingsTests {
         // A v0.2.x settings file with user prompts, re-loaded and migrated by a
         // newer version: titles, full text and properties must be identical.
         var existing = Settings.default
-        existing.apiKey = "sk-keep-me"
+        existing.apiSources[0].apiKey = "sk-keep-me"
         existing.didSeedDefaultPrompts = true
         existing.prompts = [
             Prompt(name: "Allvit", prompt: "Skriv retts- og lovnavn i fullt, «skatteloven» i stedet for «sktl.». Behold FSFIN forkortet. \u{00C6}\u{00F8}\u{00E5}", icon: PromptIcon.pen.rawValue),
@@ -211,7 +212,7 @@ struct SettingsTests {
         // defaults with titles the list is missing are appended after them.
         #expect(Array(migrated.prompts.prefix(2)) == existing.prompts)
         #expect(migrated.prompts.count > 2)
-        #expect(migrated.apiKey == "sk-keep-me")
+        #expect(migrated.apiSources[0].apiKey == "sk-keep-me")
         #expect(migrated.didSeedDefaultPrompts)
         let again = try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(migrated)).migrated()
         #expect(again == migrated)
@@ -321,5 +322,78 @@ struct ResponseCleanerMarkerTests {
 
     @Test func markerOnlyAnswerBecomesEmptyAndIsRejectedUpstream() {
         #expect(ResponseCleaner.clean("<<<\n>>>", input: "original") == "")
+    }
+}
+
+struct APISourceTests {
+
+    @Test func modelKeyIsHostSlashModel() {
+        let source = APISource(baseURL: "https://api.mistral.ai/v1")
+        #expect(source.host == "api.mistral.ai")
+        #expect(source.modelKey("mistral-small-latest") == "api.mistral.ai/mistral-small-latest")
+    }
+
+    @Test func modelKeyRoundTripsThroughParse() {
+        let key = "api.deepseek.com/deepseek-flash"
+        let parsed = APISource.parseModelKey(key)
+        #expect(parsed?.host == "api.deepseek.com")
+        #expect(parsed?.model == "deepseek-flash")
+        #expect(APISource.parseModelKey("no-slash") == nil)
+        #expect(APISource.parseModelKey("/model") == nil)
+        #expect(APISource.parseModelKey("host/") == nil)
+    }
+
+    @Test func sameModelFromTwoProvidersGetsDistinctKeys() {
+        let mistral = APISource(baseURL: "https://api.mistral.ai/v1")
+        let deepseek = APISource(baseURL: "https://api.deepseek.com/v1")
+        #expect(mistral.modelKey("deepseek-v4-1-flash-1017") != deepseek.modelKey("deepseek-v4-1-flash-1017"))
+    }
+
+    @Test func providerPresetIsDetectedFromBaseURL() {
+        #expect(APISource(baseURL: "https://api.mistral.ai/v1").provider == .mistral)
+        #expect(APISource(baseURL: "https://api.mistral.ai/v1").displayName == "Mistral")
+        #expect(APISource(baseURL: "https://example.com/v1").displayName == "example.com")
+    }
+
+    @Test func multiSourceSettingsRoundTripThroughJSON() throws {
+        var settings = Settings.default
+        settings.apiSources = [
+            APISource(apiKey: "sk-mistral", baseURL: "https://api.mistral.ai/v1",
+                      whitelistedModels: ["mistral-small-latest"]),
+            APISource(apiKey: "sk-deepseek", baseURL: "https://api.deepseek.com/v1",
+                      whitelistedModels: ["deepseek-flash"]),
+        ]
+        let decoded = try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(settings))
+        #expect(decoded == settings)
+        #expect(decoded.apiSources.count == 2)
+    }
+
+    @Test func legacySingleSourceMigrationSeedsWhitelistFromModelAndBackup() throws {
+        let json = """
+        {
+          "apiKey": "sk-keep-me",
+          "model": "mistral-small-latest",
+          "backupModel": "mistral-large-latest",
+          "baseURL": "https://api.mistral.ai/v1"
+        }
+        """
+        let decoded = try JSONDecoder().decode(Settings.self, from: Data(json.utf8))
+        #expect(decoded.apiSources.count == 1)
+        #expect(decoded.apiSources[0].apiKey == "sk-keep-me")
+        #expect(decoded.apiSources[0].baseURL == "https://api.mistral.ai/v1")
+        #expect(decoded.apiSources[0].whitelistedModels == ["mistral-small-latest", "mistral-large-latest"])
+    }
+
+    @Test func legacyMigrationKeepsExistingWhitelist() throws {
+        let json = """
+        {
+          "apiKey": "sk-keep-me",
+          "model": "mistral-small-latest",
+          "whitelistedModels": ["ministral-8b-latest"],
+          "baseURL": "https://api.mistral.ai/v1"
+        }
+        """
+        let decoded = try JSONDecoder().decode(Settings.self, from: Data(json.utf8))
+        #expect(decoded.apiSources[0].whitelistedModels == ["ministral-8b-latest"])
     }
 }

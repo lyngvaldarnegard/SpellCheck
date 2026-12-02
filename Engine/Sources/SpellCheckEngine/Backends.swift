@@ -119,43 +119,4 @@ public struct OpenAICompatibleBackend: CorrectionBackend {
     }
 }
 
-/// Retries the same request (shared prompt, selected prompt and text) once on
-/// a backup model when the primary model fails for a temporary or
-/// compatibility-related reason (capacity, rate limit, server failure, timeout,
-/// empty or unreadable response). Never loops: at most one attempt per model,
-/// each bounded by the backend's own request timeout. If both fail, the error
-/// describes both attempts so the underlying problem stays visible.
-public struct FallbackBackend: CorrectionBackend {
-    private let primary: any CorrectionBackend
-    private let backup: (model: String, backend: any CorrectionBackend)?
 
-    public init(primary: any CorrectionBackend, backupModel: String, makeBackup: (String) -> any CorrectionBackend) {
-        self.primary = primary
-        let trimmed = backupModel.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.backup = trimmed.isEmpty ? nil : (trimmed, makeBackup(trimmed))
-    }
-
-    public var displayName: String { primary.displayName }
-    public var isReady: Bool { primary.isReady }
-    /// Timing samples are attributed to the primary model; a fallback retry
-    /// takes longer, but the estimate only needs to be a rough guide.
-    public var modelKey: String { primary.modelKey }
-
-    public func correct(text: String, prompt: String, sharedPrompt: String) async throws -> String {
-        do {
-            return try await primary.correct(text: text, prompt: prompt, sharedPrompt: sharedPrompt)
-        } catch {
-            guard let backup, backup.backend.isReady, FallbackPolicy.shouldFallback(after: error) else {
-                throw error
-            }
-            do {
-                return try await backup.backend.correct(text: text, prompt: prompt, sharedPrompt: sharedPrompt)
-            } catch let backupError {
-                throw CorrectionError.backendFailed(
-                    "The primary model failed: \(CorrectionEngine.message(for: error))\n" +
-                    "The backup model “\(backup.model)” also failed: \(CorrectionEngine.message(for: backupError))"
-                )
-            }
-        }
-    }
-}

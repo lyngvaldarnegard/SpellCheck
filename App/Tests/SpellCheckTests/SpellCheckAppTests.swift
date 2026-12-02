@@ -103,13 +103,13 @@ struct LiveSettingsTests {
         delegate.settingsStore = try SettingsStore(directory: directory)
 
         var changed = delegate.settings
-        changed.whitelistedModels = ["model-a"]
+        changed.apiSources[0].whitelistedModels = ["model-a"]
         try await delegate.saveSettings(changed)
         let first = try #require(delegate.engine)
-        #expect(first.modelKey == "model-a")
+        #expect(first.modelKey == changed.apiSources[0].modelKey("model-a"))
 
-        changed.whitelistedModels = ["model-b"]
+        changed.apiSources[0].whitelistedModels = ["model-b"]
         try await delegate.saveSettings(changed)
-        #expect(delegate.engine?.modelKey == "model-b")
+        #expect(delegate.engine?.modelKey == changed.apiSources[0].modelKey("model-b"))
     }
 }

@@ -57,6 +57,21 @@ original app, verifies the write) → status event (+ alert on failure).
 
 ## 3. Current state
 
+- **Multi-source whitelist (issue #35, task branch
+  `vibe/multi-source-whitelist-6068e8`, builds on `vibe/model-pricing-6068e8`)**:
+  Settings now has repeatable **API sources** (each = provider preset + API
+  key + base URL + own model whitelist; add/remove freely). The primary and
+  backup MODEL fields are REMOVED — the whitelist is the only model
+  selection. The serving pool is the union of all sources' whitelists keyed
+  "<host>/<model>", so the same model hosted by two providers is two
+  entries; `RankedModelBackend` (incl. the v1.1.15 uniform exploration) runs
+  unchanged over the combined keys; Response Times rows show the host label.
+  Legacy settings migrate into `apiSources[0]` with the whitelist seeded from
+  model+backupModel when empty. `docs/model-pricing.json` is now
+  provider-aware (`models` default list + `providers` overrides keyed by
+  APIProvider rawValue/host). `FallbackBackend` removed from Engine (unused).
+  Not built locally (no Swift in sandbox) — CI runs Core/Engine tests + App
+  build; real-Mac check pending.
 - **Model price display in the whitelist (in progress, task branch
   `vibe/model-pricing-6068e8`)**: Settings → API → model whitelist now shows
   the average of input and output price per 1M tokens next to each model

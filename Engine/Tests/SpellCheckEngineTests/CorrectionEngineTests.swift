@@ -557,4 +557,24 @@ struct ResponseTimePurgeTests {
         let reopened = ResponseTimeEstimator(fileURL: file)
         #expect(reopened.statistics().isEmpty)
     }
+
+    @Test func prefixPurgeOnlyTouchesThatSource() {
+        let file = FileManager.default.temporaryDirectory
+            .appendingPathComponent("spellcheck-purge-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let estimator = ResponseTimeEstimator(fileURL: file)
+        estimator.record(model: "api.mistral.ai/mistral-small-latest", inputLength: 1000, seconds: 2)
+        estimator.record(model: "api.mistral.ai/old-model", inputLength: 1000, seconds: 5)
+        estimator.record(model: "api.deepseek.com/deepseek-flash", inputLength: 1000, seconds: 3)
+        // Mistral's fetched list no longer contains old-model: purge only the
+        // mistral-prefixed keys; the deepseek source is untouched.
+        estimator.purgeModels(withKeyPrefix: "api.mistral.ai", notIn: ["mistral-small-latest"])
+        #expect(estimator.statistics().map(\.model).sorted() == [
+            "api.deepseek.com/deepseek-flash",
+            "api.mistral.ai/mistral-small-latest",
+        ])
+        // Purging the other source does not touch mistral's samples either.
+        estimator.purgeModels(withKeyPrefix: "api.deepseek.com", notIn: [])
+        #expect(estimator.statistics().map(\.model) == ["api.mistral.ai/mistral-small-latest"])
+    }
 }

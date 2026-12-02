@@ -15,24 +15,50 @@ public enum ModelPricing {
     /// users without an app release.
     public static let documentURL = URL(string: "https://raw.githubusercontent.com/lyngvaldarnegard/SpellCheck/main/docs/model-pricing.json")!
 
-    /// Shape of `docs/model-pricing.json`.
+    /// Shape of `docs/model-pricing.json`. `models` is the default price list
+    /// (Mistral's own models); `providers` optionally overrides per provider,
+    /// keyed by `APIProvider` raw value ("mistral", "deepSeek", …) or host —
+    /// the same model can cost different amounts depending on who hosts it.
     public struct Document: Codable, Sendable {
         public struct Entry: Codable, Sendable {
             public var input: Double
             public var output: Double
         }
+        public struct ProviderSection: Codable, Sendable {
+            public var source: String?
+            public var models: [String: Entry]
+        }
         public var currency: String?
         public var unit: String?
         public var models: [String: Entry]
+        public var providers: [String: ProviderSection]?
     }
 
-    /// Parses the pricing document into model ID -> input/output price.
+    /// Parses the pricing document into model ID -> input/output price
+    /// (the default section only; use `parseDocument` + `entry(for:providerKey:)`
+    /// for provider-aware lookup).
     public static func parse(_ data: Data) throws -> [String: Document.Entry] {
-        try JSONDecoder().decode(Document.self, from: data).models
+        try parseDocument(data).models
+    }
+
+    /// Parses the whole pricing document.
+    public static func parseDocument(_ data: Data) throws -> Document {
+        try JSONDecoder().decode(Document.self, from: data)
+    }
+
+    /// Provider-aware lookup: the provider's own price list wins, otherwise
+    /// the default (`models`) list is used.
+    public static func entry(for model: String, providerKey: String, in document: Document) -> Document.Entry? {
+        document.providers?[providerKey]?.models[model] ?? document.models[model]
     }
 
     /// Fetches and parses the pricing document from the repo.
     public static func fetch() async throws -> [String: Document.Entry] {
+        try await fetchDocument().models
+    }
+
+    /// Fetches the whole pricing document (default + per-provider lists).
+    public static func fetchDocument() async throws -> Document {
         let (data, response) = try await URLSession.shared.data(from: documentURL)
         guard let http = response as? HTTPURLResponse else {
             throw CorrectionError.backendFailed("Invalid response from GitHub")
@@ -40,7 +66,7 @@ public enum ModelPricing {
         guard (200..<300).contains(http.statusCode) else {
             throw CorrectionError.backendFailed("Could not fetch model prices (status \(http.statusCode))")
         }
-        return try parse(data)
+        return try parseDocument(data)
     }
 
     /// The single number shown in the UI: the average of input and output.

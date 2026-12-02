@@ -58,3 +58,46 @@ struct ModelPricingTests {
         #expect(ModelPricing.documentURL.absoluteString == "https://raw.githubusercontent.com/lyngvaldarnegard/SpellCheck/main/docs/model-pricing.json")
     }
 }
+
+struct ModelPricingProviderTests {
+
+    private let documentJSON = """
+    {
+      "currency": "USD",
+      "unit": "per 1M tokens",
+      "models": {
+        "deepseek-v4-1-flash-1017": { "input": 0.3, "output": 1.2 },
+        "mistral-small-latest": { "input": 0.15, "output": 0.6 }
+      },
+      "providers": {
+        "deepSeek": {
+          "models": {
+            "deepseek-flash": { "input": 0.15, "output": 0.6 }
+          }
+        }
+      }
+    }
+    """
+
+    @Test func providerSectionOverridesDefaultForThatProvider() throws {
+        let doc = try ModelPricing.parseDocument(Data(documentJSON.utf8))
+        // deepseek-flash exists only in the deepSeek provider section.
+        let entry = ModelPricing.entry(for: "deepseek-flash", providerKey: "deepSeek", in: doc)
+        #expect(entry?.input == 0.15)
+        #expect(entry?.output == 0.6)
+        // A model in the default list still resolves for any provider without
+        // its own entry.
+        #expect(ModelPricing.entry(for: "mistral-small-latest", providerKey: "deepSeek", in: doc)?.input == 0.15)
+        // Unknown model + unknown provider -> nil.
+        #expect(ModelPricing.entry(for: "nope", providerKey: "nope", in: doc) == nil)
+        // Same model id hosted by two providers can differ: default entry for
+        // deepseek-v4-1-flash-1017 is the Mistral-hosted price.
+        #expect(ModelPricing.entry(for: "deepseek-v4-1-flash-1017", providerKey: "mistral", in: doc)?.input == 0.3)
+    }
+
+    @Test func documentWithoutProvidersSectionStillParses() throws {
+        let doc = try ModelPricing.parseDocument(Data(#"{"models":{"x":{"input":1,"output":2}}}"#.utf8))
+        #expect(doc.providers == nil)
+        #expect(ModelPricing.entry(for: "x", providerKey: "anything", in: doc)?.output == 2)
+    }
+}

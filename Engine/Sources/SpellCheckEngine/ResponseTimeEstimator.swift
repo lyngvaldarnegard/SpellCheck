@@ -216,6 +216,24 @@ public final class ResponseTimeEstimator: @unchecked Sendable {
         }
     }
 
+    /// Same as `purgeModels(notIn:)`, but scoped to one API source: only keys
+    /// with the given "<host>/" prefix are considered, and within them only
+    /// models NOT in `kept` are dropped. Other sources' samples are untouched.
+    public func purgeModels(withKeyPrefix prefix: String, notIn kept: [String]) {
+        lock.lock()
+        defer { lock.unlock() }
+        let keep = Set(kept)
+        let before = store.models.count
+        store.models = store.models.filter { key, _ in
+            guard key.hasPrefix(prefix + "/") else { return true }
+            let model = String(key[key.index(key.startIndex, offsetBy: prefix.count + 1)...])
+            return keep.contains(model)
+        }
+        if store.models.count != before {
+            persist()
+        }
+    }
+
     // MARK: Rate helpers (seconds per 1000 characters, sorted input required)
 
     private static func median(of sorted: [Double]) -> Double {
