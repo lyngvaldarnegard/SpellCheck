@@ -57,6 +57,16 @@ original app, verifies the write) → status event (+ alert on failure).
 
 ## 3. Current state
 
+- **v1.1.16 SHIPPED (02.12.2026)**: PRs #34/#38/#39 merged to main (fast-forward
+  2922f4f, local merge + push to main — CLI merge refused), release cut via
+  branch `v1.1.16` (run 46891052174 GREEN in 14m46s: tests, package, verify
+  built app + shipped zip incl. widget appex, launch smoke). Release v1.1.16
+  published 2026-12-02 13:42 UTC (tag, zip + signed appcast, appcast on main
+  d5f29f7). Content: multi-source API sources + whitelist-only model selection
+  (#35), provider-aware price labels in the whitelist (#34), two-finger-click
+  stats popover (#36), desktop widget (#37). Release notes
+  `scripts/release-notes/v1.1.16.md`. Real-Mac verification of all four
+  pending from the user.
 - **Multi-source whitelist (issue #35, task branch
   `vibe/multi-source-whitelist-6068e8`, builds on `vibe/model-pricing-6068e8`)**:
   Settings now has repeatable **API sources** (each = provider preset + API
