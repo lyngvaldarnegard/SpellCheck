@@ -2,6 +2,7 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+import SpellCheckCore
 
 /// Per-model token prices kept in a separate document in this repo
 /// (`docs/model-pricing.json`), maintained by hand from the provider's
