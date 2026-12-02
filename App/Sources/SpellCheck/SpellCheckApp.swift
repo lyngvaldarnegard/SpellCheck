@@ -122,8 +122,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.responseTimeEstimator?.statistics() ?? []
         }
         settingsController.modelStatusLog = modelStatusLog
-        settingsController.purgeUnknownModels = { [weak self] models in
-            self?.responseTimeEstimator?.purgeModels(notIn: models)
+        settingsController.purgeUnknownModels = { [weak self] host, models in
+            self?.responseTimeEstimator?.purgeModels(withKeyPrefix: host, notIn: models)
         }
         settingsController.configureSave { [weak self] newSettings in
             guard let self else { return }
@@ -189,14 +189,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             registerHotKey()
         }
         statusBarController?.apply(newSettings)
-        if old.apiKey != newSettings.apiKey || old.baseURL != newSettings.baseURL {
+        if old.apiSources != newSettings.apiSources {
             modelStatusLog.reset()
         }
-        if old.apiKey != newSettings.apiKey
-            || old.model != newSettings.model
-            || old.backupModel != newSettings.backupModel
-            || old.whitelistedModels != newSettings.whitelistedModels
-            || old.baseURL != newSettings.baseURL
+        if old.apiSources != newSettings.apiSources
             || old.sharedPrompt != newSettings.sharedPrompt {
             engine = CorrectionEngine(
                 backend: makeBackend(from: newSettings),
@@ -226,48 +222,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func makeBackend(from settings: AppSettings) -> any CorrectionBackend {
-        let apiKey = settings.apiKey
-        let baseURL = settings.baseURL
-        // A model whitelist takes precedence: the user approves which models
-        // are acceptable (quality/cost), and the app automatically serves
-        // each request from the fastest one, falling through the ranked list
-        // on retryable failures.
-        let trimmedWhitelist = settings.whitelistedModels
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        if !trimmedWhitelist.isEmpty {
-            // Capture the thread-safe estimator directly (it is an
-            // @unchecked Sendable class with an internal lock), never the
-            // main-actor-isolated self.
-            let estimator = responseTimeEstimator
-            let statusLog = modelStatusLog
-            return RankedModelBackend(
-                models: trimmedWhitelist,
-                makeBackend: { model in
-                    OpenAICompatibleBackend(apiKey: apiKey, model: model, baseURL: baseURL)
-                },
-                estimatedSeconds: { model in
-                    // nil = the model has no samples of its own yet ->
-                    // ranked first and tried once, so it earns a real number.
-                    estimator?.ownEstimate(model: model, inputLength: 1000)
-                },
-                onAttempt: { model, failure in
-                    statusLog.record(model: model, failure: failure)
-                },
-                // Exploration: with chance 1 - progress (progress = total
-                // samples / (whitelist size x 100)), serve a uniformly random
-                // whitelisted model so every model keeps earning samples.
-                exploreChance: {
-                    estimator?.explorationChance(models: trimmedWhitelist) ?? 0
-                }
-            )
+        // The whitelist pool is the union of every API source's whitelisted
+        // models, keyed "<host>/<model>" so the same model hosted by two
+        // providers stays a distinct entry. The user approves which entries
+        // are acceptable (quality/cost); the app serves each request from
+        // the fastest one, falling through the ranked list on failures.
+        var seen = Set<String>()
+        let entries = settings.apiSources.flatMap { source -> [(key: String, source: APISource, model: String)] in
+            source.whitelistedModels
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+                .map { (key: source.modelKey($0), source: source, model: $0) }
         }
-        return FallbackBackend(
-            primary: OpenAICompatibleBackend(apiKey: apiKey, model: settings.model, baseURL: baseURL),
-            backupModel: settings.backupModel
-        ) { model in
-            OpenAICompatibleBackend(apiKey: apiKey, model: model, baseURL: baseURL)
-        }
+        let keys = entries.map(\.key).filter { seen.insert($0).inserted }
+        let sourceByHost = Dictionary(uniqueKeysWithValues: settings.apiSources.map { ($0.host, $0) })
+        // Capture the thread-safe estimator directly (it is an
+        // @unchecked Sendable class with an internal lock), never the
+        // main-actor-isolated self.
+        let estimator = responseTimeEstimator
+        let statusLog = modelStatusLog
+        return RankedModelBackend(
+            models: keys,
+            makeBackend: { key in
+                let parsed = APISource.parseModelKey(key)
+                let source = parsed.map { sourceByHost[$0.host] } ?? nil
+                return OpenAICompatibleBackend(
+                    apiKey: source?.apiKey ?? "",
+                    model: parsed?.model ?? key,
+                    baseURL: source?.baseURL ?? ""
+                )
+            },
+            estimatedSeconds: { key in
+                // nil = no samples of its own yet -> ranked first and tried
+                // once, so it earns a real number.
+                estimator?.ownEstimate(model: key, inputLength: 1000)
+            },
+            onAttempt: { key, failure in
+                statusLog.record(model: key, failure: failure)
+            },
+            // Exploration: with chance 1 - progress (progress = total samples
+            // / (pool size x 100)), serve a uniformly random whitelisted entry
+            // so every entry keeps earning samples — across all sources.
+            exploreChance: {
+                estimator?.explorationChance(models: keys) ?? 0
+            }
+        )
     }
 
     // MARK: Hot key
@@ -397,7 +396,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Circular progress ring near the cursor: fills over the
             // learned response-time estimate for this model + text length.
             workingIndicator?.show(estimatedSeconds: responseTimeEstimator?
-                .estimate(model: engine?.modelKey ?? settings.model, inputLength: lastRunInputLength))
+                .estimate(model: engine?.modelKey ?? "", inputLength: lastRunInputLength))
         case .succeeded, .failed, .replaceFailed:
             workingIndicator?.hide()
             // Terminal: restore our own windows' level now that the

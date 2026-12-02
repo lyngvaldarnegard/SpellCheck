@@ -3,7 +3,7 @@
   "currency": "USD",
   "unit": "per 1M tokens",
   "updated": "2026-12-02",
-  "notes": "Prices in USD per 1M tokens (input / output) for chat models, maintained manually from the source page. The app fetches this document at runtime and shows the average of input and output next to each matching model in the Settings model whitelist. Covers all token-priced chat models on the page, including Mistral-hosted third-party models (zai-glm-5-3, zai-glm-5-3-flash, deepseek-v4-1-flash-1017). Not included: models priced per page/minute/character instead of per token (OCR, Voxtral audio/TTS) and input-only embedding models (mistral-embed, codestral-embed). Add pinned model IDs (e.g. mistral-large-2411) as separate keys when needed. Regional (EU) inference costs +10%. Cached input is billed separately and is not included here. Note: mistral-medium-latest (Medium 3.5) was deprecated 2026-10-31 and retires 2027-04-30; Mistral names mistral-large-latest (Large 4, $0.70/$2.10) as its replacement.",
+  "notes": "Prices in USD per 1M tokens (input / output) for chat models, maintained manually from the source pages. The app fetches this document at runtime and shows the average of input and output next to each matching (provider, model) in the Settings model whitelists. `models` is the default list (Mistral's own models, also used for Mistral-hosted third-party models). `providers` holds per-provider overrides keyed by APIProvider raw value (mistral, openAI, deepSeek, openRouter, ollama) or host, because the same model can cost different amounts per provider. Not included: models priced per page/minute/character instead of per token (OCR, Voxtral audio/TTS) and input-only embedding models. Add pinned model IDs as separate keys when needed. Regional (EU) inference costs +10%; DeepSeek peak hours (Beijing 9:00-12:00, 14:00-18:00) cost 2x the off-peak rates listed here. Cached input is billed separately and is not included. Note: mistral-medium-latest (Medium 3.5) was deprecated 2026-10-31 and retires 2027-04-30; Mistral names mistral-large-latest (Large 4) as its replacement.",
   "models": {
     "mistral-large-latest": { "input": 0.7, "output": 2.1 },
     "mistral-medium-latest": { "input": 1.5, "output": 7.5 },
@@ -18,5 +18,14 @@
     "zai-glm-5-3": { "input": 1.4, "output": 4.4 },
     "zai-glm-5-3-flash": { "input": 0.15, "output": 0.5 },
     "deepseek-v4-1-flash-1017": { "input": 0.3, "output": 1.2 }
+  },
+  "providers": {
+    "deepSeek": {
+      "source": "https://api-docs.deepseek.com/quick_start/pricing/",
+      "models": {
+        "deepseek-flash": { "input": 0.15, "output": 0.6 },
+        "deepseek-v4-pro": { "input": 0.66, "output": 1.98 }
+      }
+    }
   }
 }

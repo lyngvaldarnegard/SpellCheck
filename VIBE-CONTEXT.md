@@ -6,6 +6,26 @@ Sigurd's macOS menu-bar app that corrects text in any app: select text (or place
 
 The app was built by a different chat (Vibe Nuage Agent). The Vibe chat's job: hold the standing context and build the next-phase prompt with the prompt-bygger skill.
 
+## Status (current session — multi-source whitelist, issue #35)
+
+- User decisions: N repeatable API sources (unlimited); primary/backup model
+  fields REMOVED (whitelist only, legacy model+backup seed the whitelist on
+  migration); automatic fastest-across-sources (no per-prompt source
+  picker — extra sources just widen the whitelist pool); exploration
+  (v1.1.15 random pick) stays, over the combined pool; pricing doc becomes
+  provider-aware.
+- Implemented on `vibe/multi-source-whitelist-6068e8` (based on the pricing
+  branch): `APISource` in Core + `Settings.apiSources` + legacy migration;
+  whitelist keys "<host>/<model>"; `RankedModelBackend` unchanged over
+  combined keys; Settings UI = repeatable source sections, Response Times
+  rows carry a host label; `ModelPricing` gained `providers` + provider-aware
+  `entry(for:providerKey:)`; `docs/model-pricing.json` restructured
+  (default `models` + `providers.deepSeek`); `FallbackBackend` deleted;
+  `ResponseTimeEstimator.purgeModels(withKeyPrefix:notIn:)` per source.
+  Tests updated/added (Core migration + key helpers, Engine prefix purge +
+  provider pricing, App engine-rebuild). No Swift in sandbox — CI is the
+  check; real-Mac pending.
+
 ## Status (current session — model price display in the whitelist)
 
 - Sigurd asked: show cost per model in the whitelist (average of input and

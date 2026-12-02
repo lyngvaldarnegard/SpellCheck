@@ -69,22 +69,74 @@ public struct Prompt: Codable, Equatable, Hashable, Sendable, Identifiable {
     public var iconKind: PromptIcon { PromptIcon(rawValue: icon) ?? .check }
 }
 
+/// One configured API source: a provider endpoint with its own credentials
+/// and its own model whitelist. Any number of sources can be active at once;
+/// the serving pool is the union of every source's whitelisted models, keyed
+/// as "<host>/<model>" so the same model hosted by different providers stays
+/// a distinct entry.
+public struct APISource: Codable, Equatable, Sendable, Identifiable {
+    public var id: UUID
+    public var apiKey: String
+    public var baseURL: String
+    /// Whitelisted models served from this source. Each request is served by
+    /// the whitelisted entry (across ALL sources) with the fastest learned
+    /// response time; failures fall through to the next fastest.
+    public var whitelistedModels: [String]
+
+    public init(
+        id: UUID = UUID(),
+        apiKey: String = "",
+        baseURL: String = APIProvider.openAI.baseURL,
+        whitelistedModels: [String] = []
+    ) {
+        self.id = id
+        self.apiKey = apiKey
+        self.baseURL = baseURL
+        self.whitelistedModels = whitelistedModels
+    }
+
+    /// Host of the source's base URL ("api.mistral.ai", …) — the prefix of
+    /// this source's whitelist keys. Falls back to the raw string when the
+    /// URL does not parse.
+    public var host: String {
+        URL(string: baseURL.trimmingCharacters(in: .whitespacesAndNewlines))?.host ?? baseURL
+    }
+
+    /// The matching provider preset, when the base URL is a known one.
+    public var provider: APIProvider? {
+        APIProvider.matching(baseURL: baseURL)
+    }
+
+    /// Display label for this source (provider name when known, else host).
+    public var displayName: String {
+        provider?.displayName ?? host
+    }
+
+    /// Key under which one of this source's whitelisted models is tracked:
+    /// "<host>/<model>".
+    public func modelKey(_ model: String) -> String {
+        "\(host)/\(model)"
+    }
+
+    /// Splits a whitelist key back into (host, model); nil for malformed keys.
+    public static func parseModelKey(_ key: String) -> (host: String, model: String)? {
+        guard let slash = key.firstIndex(of: "/") else { return nil }
+        let host = String(key[..<slash])
+        let model = String(key[key.index(after: slash)...])
+        guard !host.isEmpty, !model.isEmpty else { return nil }
+        return (host, model)
+    }
+}
+
 /// Persisted user settings, stored as JSON in the app's Application Support
 /// directory. The custom decoder keeps settings files from older versions
 /// loadable (unknown keys are ignored, missing keys fall back to defaults).
 public struct Settings: Codable, Equatable, Sendable {
     public var hotKey: HotKey
-    public var apiKey: String
-    public var model: String
-    /// Optional backup model (same provider/credentials) retried once when a
-    /// request to the primary model fails for a temporary or compatibility reason.
-    public var backupModel: String
-    /// Optional whitelist of acceptable models (same provider/credentials).
-    /// When non-empty, each request is served by the whitelisted model with
-    /// the fastest learned response time; failures fall through to the next
-    /// fastest. The user chooses quality/cost here; the app chooses speed.
-    public var whitelistedModels: [String]
-    public var baseURL: String
+    /// Active API sources. Each source has its own credentials, base URL and
+    /// model whitelist; the whitelist pool across all sources is what the app
+    /// serves from.
+    public var apiSources: [APISource]
     /// Common instruction included in every request, before the selected
     /// prompt's instruction. Editable in Settings; persisted like the rest.
     public var sharedPrompt: String
@@ -104,11 +156,7 @@ public struct Settings: Codable, Equatable, Sendable {
 
     public init(
         hotKey: HotKey = .default,
-        apiKey: String = "",
-        model: String = APIProvider.openAI.defaultModel,
-        backupModel: String = "",
-        whitelistedModels: [String] = [],
-        baseURL: String = APIProvider.openAI.baseURL,
+        apiSources: [APISource] = [APISource()],
         sharedPrompt: String = Settings.defaultSharedPrompt,
         prompts: [Prompt] = [],
         launchAtLogin: Bool = false,
@@ -117,11 +165,7 @@ public struct Settings: Codable, Equatable, Sendable {
         importedDefaultPromptsVersion: Int = 0
     ) {
         self.hotKey = hotKey
-        self.apiKey = apiKey
-        self.model = model
-        self.backupModel = backupModel
-        self.whitelistedModels = whitelistedModels
-        self.baseURL = baseURL
+        self.apiSources = apiSources
         self.sharedPrompt = sharedPrompt
         self.prompts = prompts
         self.launchAtLogin = launchAtLogin
@@ -133,11 +177,25 @@ public struct Settings: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         hotKey = try c.decodeIfPresent(HotKey.self, forKey: .hotKey) ?? .default
-        apiKey = try c.decodeIfPresent(String.self, forKey: .apiKey) ?? ""
-        model = try c.decodeIfPresent(String.self, forKey: .model) ?? APIProvider.openAI.defaultModel
-        backupModel = try c.decodeIfPresent(String.self, forKey: .backupModel) ?? ""
-        whitelistedModels = try c.decodeIfPresent([String].self, forKey: .whitelistedModels) ?? []
-        baseURL = try c.decodeIfPresent(String.self, forKey: .baseURL) ?? APIProvider.openAI.baseURL
+        if let sources = try? c.decodeIfPresent([APISource].self, forKey: .apiSources), let sources {
+            apiSources = sources
+        } else {
+            // Legacy single-source settings (pre multi-source): one key, one
+            // base URL, one model (+ optional backup) and one whitelist. The
+            // whitelist was optional and fell back to the Model field — seed
+            // it from model/backup so the whitelist-only system keeps serving
+            // exactly what the user had configured.
+            let legacy = try decoder.container(keyedBy: LegacyCodingKeys.self)
+            let apiKey = try legacy.decodeIfPresent(String.self, forKey: .apiKey) ?? ""
+            let model = try legacy.decodeIfPresent(String.self, forKey: .model) ?? APIProvider.openAI.defaultModel
+            let backupModel = try legacy.decodeIfPresent(String.self, forKey: .backupModel) ?? ""
+            var whitelist = try legacy.decodeIfPresent([String].self, forKey: .whitelistedModels) ?? []
+            if whitelist.isEmpty {
+                whitelist = [model, backupModel].filter { !$0.isEmpty }
+            }
+            let baseURL = try legacy.decodeIfPresent(String.self, forKey: .baseURL) ?? APIProvider.openAI.baseURL
+            apiSources = [APISource(apiKey: apiKey, baseURL: baseURL, whitelistedModels: whitelist)]
+        }
         // Settings files from versions before the shared prompt existed get
         // the editable default once; later user edits always win.
         sharedPrompt = try c.decodeIfPresent(String.self, forKey: .sharedPrompt) ?? Settings.defaultSharedPrompt
@@ -160,12 +218,12 @@ public struct Settings: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case hotKey, apiKey, model, backupModel, whitelistedModels, baseURL, sharedPrompt, prompts
+        case hotKey, apiSources, sharedPrompt, prompts
         case launchAtLogin, menuBarIconStyle, didSeedDefaultPrompts, importedDefaultPromptsVersion
     }
 
     private enum LegacyCodingKeys: String, CodingKey {
-        case customPrompts
+        case customPrompts, apiKey, model, backupModel, whitelistedModels, baseURL
     }
 
     public static let `default` = Settings()
