@@ -1,0 +1,22 @@
+{
+  "source": "https://docs.mistral.ai/inference/pricing",
+  "currency": "USD",
+  "unit": "per 1M tokens",
+  "updated": "2026-12-02",
+  "notes": "Prices in USD per 1M tokens (input / output) for chat models, maintained manually from the source page. The app fetches this document at runtime and shows the average of input and output next to each matching model in the Settings model whitelist. Covers all token-priced chat models on the page, including Mistral-hosted third-party models (zai-glm-5-3, zai-glm-5-3-flash, deepseek-v4-1-flash-1017). Not included: models priced per page/minute/character instead of per token (OCR, Voxtral audio/TTS) and input-only embedding models (mistral-embed, codestral-embed). Add pinned model IDs (e.g. mistral-large-2411) as separate keys when needed. Regional (EU) inference costs +10%. Cached input is billed separately and is not included here. Note: mistral-medium-latest (Medium 3.5) was deprecated 2026-10-31 and retires 2027-04-30; Mistral names mistral-large-latest (Large 4, $0.70/$2.10) as its replacement.",
+  "models": {
+    "mistral-large-latest": { "input": 0.7, "output": 2.1 },
+    "mistral-medium-latest": { "input": 1.5, "output": 7.5 },
+    "mistral-medium-3-5": { "input": 1.5, "output": 7.5 },
+    "mistral-small-latest": { "input": 0.15, "output": 0.6 },
+    "magistral-medium-latest": { "input": 2.0, "output": 5.0 },
+    "magistral-small-latest": { "input": 0.5, "output": 1.5 },
+    "ministral-3b-latest": { "input": 0.1, "output": 0.1 },
+    "ministral-8b-latest": { "input": 0.15, "output": 0.15 },
+    "ministral-14b-latest": { "input": 0.2, "output": 0.2 },
+    "mistral-7b-instruct": { "input": 0.25, "output": 0.25 },
+    "zai-glm-5-3": { "input": 1.4, "output": 4.4 },
+    "zai-glm-5-3-flash": { "input": 0.15, "output": 0.5 },
+    "deepseek-v4-1-flash-1017": { "input": 0.3, "output": 1.2 }
+  }
+}

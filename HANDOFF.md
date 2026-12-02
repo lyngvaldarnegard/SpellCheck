@@ -57,6 +57,18 @@ original app, verifies the write) → status event (+ alert on failure).
 
 ## 3. Current state
 
+- **Model price display in the whitelist (in progress, task branch
+  `vibe/model-pricing-6068e8`)**: Settings → API → model whitelist now shows
+  the average of input and output price per 1M tokens next to each model
+  (e.g. "$1.40 / 1M tokens avg"). Prices live in a separate repo document
+  `docs/model-pricing.json` (seeded 2026-12-02 from
+  https://docs.mistral.ai/inference/pricing, USD per 1M tokens, keyed by API
+  model id) and are fetched at runtime from raw.githubusercontent.com/main,
+  so price updates ship without an app release. New `ModelPricing` in
+  Engine (parse/fetch/average/format) + tests; `ModelWhitelistField` fetches
+  only when the base URL host ends in `mistral.ai` and fails silently
+  (prices are informational). Not built locally (no Swift in sandbox) —
+  Engine tests + App build run in CI; real-Mac check pending.
 - **v1.1.15 SHIPPED (01.12.2026)**: PR #33 merged (56571d1; `gh pr merge`/API
   merge was refused this session — "Merging via CLI is not allowed" — so the
   branch was merged locally and pushed to main, GitHub marked the PR merged).
