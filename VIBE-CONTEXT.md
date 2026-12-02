@@ -23,8 +23,10 @@ The app was built by a different chat (Vibe Nuage Agent). The Vibe chat's job: h
   point, principal class SpellCheckWidget.SpellCheckWidgetExtension) and
   signs it; verify-bundle.sh checks the appex. CI app-build exercises this.
 - On branch `vibe/stats-popover-widget-6068e8` (based on the multi-source
-  branch). Real-Mac pending: popover on two-finger click; widget visible in
-  the widget gallery (macOS 14+).
+  branch), PR #39. CI GREEN (run 46856408927): tests + App build; the widget
+  appex verified in BOTH the built app and the shipped zip; launch smoke OK.
+  Real-Mac pending: popover on two-finger click; widget visible in the
+  widget gallery (macOS 14+).
 
 ## Status (current session — multi-source whitelist, issue #35)
 
