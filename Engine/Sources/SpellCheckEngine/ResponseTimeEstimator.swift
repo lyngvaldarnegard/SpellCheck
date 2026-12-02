@@ -236,6 +236,30 @@ public final class ResponseTimeEstimator: @unchecked Sendable {
         }
     }
 
+    /// Migrates samples recorded under legacy bare model keys (before
+    /// multi-source, keys were plain model IDs) to "<host>/<model>" keys of
+    /// the given source host, so existing learned data keeps applying after
+    /// the upgrade. Bare keys that already have a host-prefixed counterpart
+    /// are dropped (the prefixed one wins); bare keys are never renamed for
+    /// a different host. Persists when anything changed.
+    public func migrateLegacyModelKeys(toHost host: String) {
+        guard !host.isEmpty else { return }
+        lock.lock()
+        defer { lock.unlock() }
+        var changed = false
+        for (key, samples) in store.models where !key.contains("/") {
+            let prefixed = "\(host)/\(key)"
+            if store.models[prefixed] == nil {
+                store.models[prefixed] = samples
+            }
+            store.models.removeValue(forKey: key)
+            changed = true
+        }
+        if changed {
+            persist()
+        }
+    }
+
     /// Same as `purgeModels(notIn:)`, but scoped to one API source: only keys
     /// with the given "<host>/" prefix are considered, and within them only
     /// models NOT in `kept` are dropped. Other sources' samples are untouched.

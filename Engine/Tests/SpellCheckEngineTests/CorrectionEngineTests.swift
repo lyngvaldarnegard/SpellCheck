@@ -577,4 +577,31 @@ struct ResponseTimePurgeTests {
         estimator.purgeModels(withKeyPrefix: "api.deepseek.com", notIn: [])
         #expect(estimator.statistics().map(\.model) == ["api.mistral.ai/mistral-small-latest"])
     }
+
+    @Test func legacyBareModelKeysMigrateToHostPrefix() {
+        let file = FileManager.default.temporaryDirectory
+            .appendingPathComponent("spellcheck-migrate-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let estimator = ResponseTimeEstimator(fileURL: file)
+        // Pre-multi-source data: bare model keys.
+        estimator.record(model: "mistral-small-latest", inputLength: 1000, seconds: 2)
+        estimator.record(model: "mistral-large-latest", inputLength: 1000, seconds: 5)
+        estimator.migrateLegacyModelKeys(toHost: "api.eu.mistral.ai")
+        #expect(estimator.statistics().map(\.model).sorted() == [
+            "api.eu.mistral.ai/mistral-large-latest",
+            "api.eu.mistral.ai/mistral-small-latest",
+        ])
+        // The estimate now applies to the prefixed key (not "Not timed yet").
+        #expect(estimator.ownEstimate(model: "api.eu.mistral.ai/mistral-small-latest", inputLength: 1000) != nil)
+        // Persisted: a fresh instance sees the migrated keys.
+        let reopened = ResponseTimeEstimator(fileURL: file)
+        #expect(reopened.statistics().map(\.model).contains("api.eu.mistral.ai/mistral-small-latest"))
+        // A prefixed key wins over a legacy bare duplicate.
+        let estimator2 = ResponseTimeEstimator(fileURL: nil)
+        estimator2.record(model: "m", inputLength: 1000, seconds: 9)
+        estimator2.record(model: "api.mistral.ai/m", inputLength: 1000, seconds: 1)
+        estimator2.migrateLegacyModelKeys(toHost: "api.mistral.ai")
+        #expect(estimator2.statistics().map(\.model) == ["api.mistral.ai/m"])
+        #expect(estimator2.ownEstimate(model: "api.mistral.ai/m", inputLength: 1000) ?? 0 < 5)
+    }
 }

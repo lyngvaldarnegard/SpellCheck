@@ -104,6 +104,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             try? await settingsStore.update { _ in migrated }
         }
         settings = migrated
+        // v1.1.16 keys whitelist samples as "<host>/<model>"; rename the legacy
+        // bare-model keys of the migrated single source so the learned
+        // response times survive the upgrade instead of showing "Not timed yet".
+        if let host = settings.apiSources.first?.host {
+            responseTimeEstimator?.migrateLegacyModelKeys(toHost: host)
+        }
 
         let controller = StatusBarController(settings: settings)
         statusBarController = controller
