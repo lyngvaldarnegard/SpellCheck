@@ -43,6 +43,47 @@ if ! otool -l "$APP_DIR/Contents/MacOS/SpellCheck" 2>/dev/null | grep -q "@execu
     install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP_DIR/Contents/MacOS/SpellCheck"
 fi
 
+# Embed the desktop widget (issue #37) as an .appex. The widget binary is
+# statically linked against the SwiftPM library targets, so it needs no
+# extra frameworks. NSExtensionPrincipalClass uses the Swift module-qualified
+# @main type name (module == target name), not the bundle id.
+if [ -f "$BIN_DIR/SpellCheckWidget" ]; then
+    APPEX_DIR="$APP_DIR/Contents/PlugIns/SpellCheckWidget.appex"
+    rm -rf "$APPEX_DIR"
+    mkdir -p "$APPEX_DIR/Contents/MacOS"
+    cp "$BIN_DIR/SpellCheckWidget" "$APPEX_DIR/Contents/MacOS/SpellCheckWidget"
+    cat > "$APPEX_DIR/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key>
+	<string>SpellCheck Stats</string>
+	<key>CFBundleIdentifier</key>
+	<string>io.spellcheck.app.widget</string>
+	<key>CFBundleExecutable</key>
+	<string>SpellCheckWidget</string>
+	<key>CFBundlePackageType</key>
+	<string>XPC!</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>NSExtension</key>
+	<dict>
+		<key>NSExtensionPointIdentifier</key>
+		<string>com.apple.widgetkit-extension</string>
+		<key>NSExtensionPrincipalClass</key>
+		<string>SpellCheckWidget.SpellCheckWidgetExtension</string>
+	</dict>
+</dict>
+</plist>
+PLIST
+    printf 'XPC!' > "$APPEX_DIR/Contents/PkgInfo"
+fi
+
 # Stamp the release version into the bundle (e.g. VERSION=v0.1.4).
 if [ -n "${VERSION:-}" ]; then
     plutil -replace CFBundleShortVersionString -string "$VERSION" "$APP_DIR/Contents/Info.plist"
@@ -107,6 +148,20 @@ sign_item() {
     fi
     rm -f "$ent_file"
 }
+
+# Sign the widget extension (binary first, then the .appex bundle).
+if [ -d "$APP_DIR/Contents/PlugIns" ]; then
+    for appex in "$APP_DIR/Contents/PlugIns"/*.appex; do
+        [ -e "$appex" ] || continue
+        for bin in "$appex"/Contents/MacOS/*; do
+            [ -f "$bin" ] || continue
+            if codesign -d "$bin" >/dev/null 2>&1; then
+                sign_item "$bin"
+            fi
+        done
+        sign_item "$appex"
+    done
+fi
 
 # Sign embedded frameworks innermost-first: nested XPC services and helper
 # apps first, then helper binaries, then the framework itself, then the app.
