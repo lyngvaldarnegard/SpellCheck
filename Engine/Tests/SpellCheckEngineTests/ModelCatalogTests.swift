@@ -109,3 +109,43 @@ struct ModelCatalogLatestFirstTests {
         #expect(ids == ["a-model", "b-model"])
     }
 }
+
+struct ModelPriceListTests {
+
+    private let sample = """
+    {
+      "_note": "documentation keys are ignored",
+      "models": {
+        "mistral-small-latest": { "inputPerMillion": 0.15, "outputPerMillion": 0.6 },
+        "glm-5.3": { "inputPerMillion": 1.4, "cachedInputPerMillion": 0.14, "outputPerMillion": 4.4 }
+      }
+    }
+    """.data(using: .utf8)!
+
+    @Test func parsesModelsAndIgnoresNote() throws {
+        let list = try ModelPriceList(data: sample)
+        #expect(list.price(for: "mistral-small-latest")?.inputPerMillion == 0.15)
+        #expect(list.price(for: "glm-5.3")?.cachedInputPerMillion == 0.14)
+        #expect(list.price(for: "unknown-model") == nil)
+    }
+
+    @Test func displayedCostAveragesInputAndOutputOnly() throws {
+        let list = try ModelPriceList(data: sample)
+        #expect(list.averageCostPerMillion(for: "mistral-small-latest") == 0.375)
+        // Cached input (0.14) must NOT be averaged in: (1.4 + 4.4) / 2 = 2.9,
+        // not (1.4 + 4.4 + 0.14) / 3.
+        #expect(list.averageCostPerMillion(for: "glm-5.3") == 2.9)
+        #expect(list.averageCostPerMillion(for: "unknown-model") == nil)
+    }
+
+    @Test func malformedDocumentThrows() {
+        #expect(throws: DecodingError.self) {
+            _ = try ModelPriceList(data: Data("not json".utf8))
+        }
+    }
+
+    @Test func formatsCostLabel() {
+        #expect(ModelPriceList.format(costPerMillion: 2.9) == "$2.90 / 1M tok")
+        #expect(ModelPriceList.format(costPerMillion: 0.375) == "$0.38 / 1M tok")
+    }
+}
