@@ -14,6 +14,10 @@ final class StatusBarController: NSObject {
     private var statusMenu: NSMenu!
     /// Two-finger click (right click) popover with the compact stats (issue #36).
     private var statsPopover: NSPopover?
+    /// SpellCheck is an LSUIElement app: it never deactivates when the user
+    /// clicks in another app, so a .transient popover alone never closes.
+    /// This global monitor closes the popover on any click outside it.
+    private var outsideClickMonitor: Any?
 
     init(settings: AppSettings) {
         self.settings = settings
@@ -73,14 +77,14 @@ final class StatusBarController: NSObject {
     /// in a popover instead of opening Settings. Clicking away closes it.
     private func toggleStatsPopover() {
         if let popover = statsPopover, popover.isShown {
-            popover.performClose(nil)
-            statsPopover = nil
+            closeStatsPopover()
             return
         }
         let rows = appDelegate?.statsRows() ?? []
         let popover = NSPopover()
         popover.behavior = .transient
         popover.animates = true
+        popover.delegate = self
         popover.contentViewController = NSHostingController(
             rootView: TopStatsView(rows: rows, maxRows: 5)
                 .frame(width: 420)
@@ -90,6 +94,31 @@ final class StatusBarController: NSObject {
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         }
         statsPopover = popover
+        outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            Task { @MainActor in
+                guard let self, let popover = self.statsPopover, popover.isShown else { return }
+                // Clicks inside the popover's own window are its business.
+                if event.window != nil, event.window === popover.contentViewController?.view.window { return }
+                // Clicks on the status-bar icon are handled by the button's
+                // own action (toggle) — don't close here, or it would reopen.
+                if let button = self.statusItem.button, let buttonWindow = button.window {
+                    let screenRect = buttonWindow.convertToScreen(button.frame)
+                    if screenRect.contains(event.locationInWindow) { return }
+                }
+                self.closeStatsPopover()
+            }
+        }
+    }
+
+    private func closeStatsPopover() {
+        if let monitor = outsideClickMonitor {
+            NSEvent.removeMonitor(monitor)
+            outsideClickMonitor = nil
+        }
+        if let popover = statsPopover, popover.isShown {
+            popover.performClose(nil)
+        }
+        statsPopover = nil
     }
 
     private func buildMenu() {
@@ -144,5 +173,15 @@ final class StatusBarController: NSObject {
 
     @objc private func quit() {
         appDelegate?.quit()
+    }
+}
+
+extension StatusBarController: NSPopoverDelegate {
+    func popoverDidClose(_ notification: Notification) {
+        if let monitor = outsideClickMonitor {
+            NSEvent.removeMonitor(monitor)
+            outsideClickMonitor = nil
+        }
+        statsPopover = nil
     }
 }

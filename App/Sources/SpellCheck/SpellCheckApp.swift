@@ -251,7 +251,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 .map { (key: source.modelKey($0), source: source, model: $0) }
         }
         let keys = entries.map(\.key).filter { seen.insert($0).inserted }
-        let sourceByHost = Dictionary(uniqueKeysWithValues: settings.apiSources.map { ($0.host, $0) })
+        // First source wins if two sources share a host (must not crash).
+        let sourceByHost = Dictionary(settings.apiSources.map { ($0.host, $0) }, uniquingKeysWith: { first, _ in first })
         // Capture the thread-safe estimator directly (it is an
         // @unchecked Sendable class with an internal lock), never the
         // main-actor-isolated self.
