@@ -24,10 +24,14 @@ public enum ModelPricing {
             public var input: Double
             public var output: Double
         }
+        public struct ProviderSection: Codable, Sendable {
+            public var source: String?
+            public var models: [String: Entry]
+        }
         public var currency: String?
         public var unit: String?
         public var models: [String: Entry]
-        public var providers: [String: [String: Entry]]?
+        public var providers: [String: ProviderSection]?
     }
 
     /// Parses the pricing document into model ID -> input/output price
@@ -45,7 +49,7 @@ public enum ModelPricing {
     /// Provider-aware lookup: the provider's own price list wins, otherwise
     /// the default (`models`) list is used.
     public static func entry(for model: String, providerKey: String, in document: Document) -> Document.Entry? {
-        document.providers?[providerKey]?[model] ?? document.models[model]
+        document.providers?[providerKey]?.models[model] ?? document.models[model]
     }
 
     /// Fetches and parses the pricing document from the repo.
