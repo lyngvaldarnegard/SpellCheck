@@ -177,7 +177,7 @@ public struct Settings: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         hotKey = try c.decodeIfPresent(HotKey.self, forKey: .hotKey) ?? .default
-        if let sources = try? c.decodeIfPresent([APISource].self, forKey: .apiSources), let sources {
+        if let sources = (try? c.decodeIfPresent([APISource].self, forKey: .apiSources)) ?? nil {
             apiSources = sources
         } else {
             // Legacy single-source settings (pre multi-source): one key, one
