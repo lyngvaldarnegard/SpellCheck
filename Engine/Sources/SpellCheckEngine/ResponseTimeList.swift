@@ -8,6 +8,11 @@ public enum ResponseTimeList {
         /// Nil until the model has answered at least one request.
         public let statistics: ResponseTimeEstimator.ModelStatistics?
         public var id: String { model }
+
+        public init(model: String, statistics: ResponseTimeEstimator.ModelStatistics? = nil) {
+            self.model = model
+            self.statistics = statistics
+        }
     }
 
     /// With a whitelist, every whitelisted model gets exactly one row, in the

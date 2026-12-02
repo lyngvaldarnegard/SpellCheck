@@ -6,6 +6,28 @@ Sigurd's macOS menu-bar app that corrects text in any app: select text (or place
 
 The app was built by a different chat (Vibe Nuage Agent). The Vibe chat's job: hold the standing context and build the next-phase prompt with the prompt-bygger skill.
 
+## Status (current session — stats popover + widget, issues #36/#37)
+
+- Both show the SAME thing (user decision): the top fastest whitelisted
+  models with the box-plot axis scaled to the SHOWN rows only (a wide model
+  lower in the full Settings list does not stretch the compact diagram).
+- Shared lib target `SpellCheckStats` (App package): `TopStats` (shownRows /
+  axis-over-shown), `BoxPlot`, `StatsRowView`, `TopStatsView`,
+  `WhitelistKeys.keys(for:)`; SettingsView now uses the shared BoxPlot.
+- #36: `StatusBarController` sends left+right click actions; right click
+  (two-finger) opens a transient NSPopover with `TopStatsView` (top 5) from
+  `AppDelegate.statsRows()`; left click menu unchanged.
+- #37: new `SpellCheckWidget` executable target (WidgetKit, macOS 14+),
+  reads the app's own settings.json + response-times.json; build-app.sh
+  wraps it as Contents/PlugIns/SpellCheckWidget.appex (widgetkit extension
+  point, principal class SpellCheckWidget.SpellCheckWidgetExtension) and
+  signs it; verify-bundle.sh checks the appex. CI app-build exercises this.
+- On branch `vibe/stats-popover-widget-6068e8` (based on the multi-source
+  branch), PR #39. CI GREEN (run 46856408927): tests + App build; the widget
+  appex verified in BOTH the built app and the shipped zip; launch smoke OK.
+  Real-Mac pending: popover on two-finger click; widget visible in the
+  widget gallery (macOS 14+).
+
 ## Status (current session — multi-source whitelist, issue #35)
 
 - User decisions: N repeatable API sources (unlimited); primary/backup model

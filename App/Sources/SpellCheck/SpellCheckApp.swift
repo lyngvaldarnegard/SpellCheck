@@ -4,6 +4,7 @@ import ServiceManagement
 import ApplicationServices
 import SpellCheckCore
 import SpellCheckEngine
+import SpellCheckStats
 
 typealias AppSettings = SpellCheckCore.Settings
 
@@ -219,6 +220,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else if !newSettings.launchAtLogin && enabled {
             try? service.unregister()
         }
+    }
+
+    /// The Response Times rows (whitelist try-order across all API sources)
+    /// for the compact stats popover (issue #36).
+    func statsRows() -> [ResponseTimeList.Row] {
+        ResponseTimeList.rows(
+            whitelist: WhitelistKeys.keys(for: settings),
+            statistics: responseTimeEstimator?.statistics() ?? []
+        )
     }
 
     private func makeBackend(from settings: AppSettings) -> any CorrectionBackend {

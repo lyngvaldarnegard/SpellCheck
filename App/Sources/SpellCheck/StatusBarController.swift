@@ -1,6 +1,8 @@
 import AppKit
+import SwiftUI
 import SpellCheckCore
 import SpellCheckEngine
+import SpellCheckStats
 
 /// Menu-bar item showing the current status and offering the action menu.
 @MainActor
@@ -10,6 +12,8 @@ final class StatusBarController: NSObject {
     weak var appDelegate: AppDelegate?
 
     private var statusMenu: NSMenu!
+    /// Two-finger click (right click) popover with the compact stats (issue #36).
+    private var statsPopover: NSPopover?
 
     init(settings: AppSettings) {
         self.settings = settings
@@ -18,6 +22,9 @@ final class StatusBarController: NSObject {
         applyIcon()
         statusItem.button?.target = self
         statusItem.button?.action = #selector(toggleMenu(_:))
+        // Both click types reach the same action; right click opens the stats
+        // popover instead of the menu.
+        statusItem.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
         buildMenu()
     }
 
@@ -54,7 +61,35 @@ final class StatusBarController: NSObject {
     }
 
     @objc private func toggleMenu(_ sender: Any?) {
+        if NSApp.currentEvent?.type == .rightMouseDown {
+            toggleStatsPopover()
+            return
+        }
         statusMenu.popUp(positioning: nil, at: NSPoint(x: 0, y: 0), in: statusItem.button)
+    }
+
+    /// Two-finger click on the icon: temporarily show the compact stats
+    /// (top fastest whitelisted models, diagram scaled to the shown rows)
+    /// in a popover instead of opening Settings. Clicking away closes it.
+    private func toggleStatsPopover() {
+        if let popover = statsPopover, popover.isShown {
+            popover.performClose(nil)
+            statsPopover = nil
+            return
+        }
+        let rows = appDelegate?.statsRows() ?? []
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.animates = true
+        popover.contentViewController = NSHostingController(
+            rootView: TopStatsView(rows: rows, maxRows: 5)
+                .frame(width: 420)
+        )
+        popover.contentSize = NSSize(width: 420, height: min(CGFloat(rows.count) * 58 + 40, 360))
+        if let button = statusItem.button {
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        }
+        statsPopover = popover
     }
 
     private func buildMenu() {

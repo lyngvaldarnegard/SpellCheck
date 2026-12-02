@@ -50,6 +50,26 @@ public final class ResponseTimeEstimator: @unchecked Sendable {
         public let thirdQuartileSeconds: Double
         public let minimumSeconds: Double
         public let maximumSeconds: Double
+
+        public init(
+            model: String,
+            sampleCount: Int,
+            medianSeconds: Double,
+            interQuartileMeanSeconds: Double,
+            firstQuartileSeconds: Double,
+            thirdQuartileSeconds: Double,
+            minimumSeconds: Double,
+            maximumSeconds: Double
+        ) {
+            self.model = model
+            self.sampleCount = sampleCount
+            self.medianSeconds = medianSeconds
+            self.interQuartileMeanSeconds = interQuartileMeanSeconds
+            self.firstQuartileSeconds = firstQuartileSeconds
+            self.thirdQuartileSeconds = thirdQuartileSeconds
+            self.minimumSeconds = minimumSeconds
+            self.maximumSeconds = maximumSeconds
+        }
     }
 
     private let lock = NSLock()

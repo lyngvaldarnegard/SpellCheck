@@ -93,6 +93,24 @@ else
     fi
 fi
 
+# The desktop widget extension (issue #37) must be embedded and well-formed.
+APPEX="$APP_DIR/Contents/PlugIns/SpellCheckWidget.appex"
+if [ -d "$APPEX" ]; then
+    ok "widget extension present: Contents/PlugIns/SpellCheckWidget.appex"
+    if [ -f "$APPEX/Contents/MacOS/SpellCheckWidget" ]; then
+        ok "widget executable Contents/MacOS/SpellCheckWidget"
+    else
+        bad "widget executable missing in $APPEX"
+    fi
+    if plutil -extract NSExtension.NSExtensionPointIdentifier raw "$APPEX/Contents/Info.plist" 2>/dev/null | grep -q "com.apple.widgetkit-extension"; then
+        ok "widget NSExtensionPointIdentifier is com.apple.widgetkit-extension"
+    else
+        bad "widget Info.plist missing NSExtension.NSExtensionPointIdentifier"
+    fi
+else
+    bad "missing widget extension Contents/PlugIns/SpellCheckWidget.appex"
+fi
+
 for res in AppIcon.icns MenuBarIconTemplate.png MenuBarIcons/omega-check.png MenuBarIcons/omega-check.pdf MenuBarIcons/omega.pdf MenuBarIcons/spellcheck.pdf MenuBarIcons/checkmark.pdf; do
     if [ -e "$APP_DIR/Contents/Resources/$res" ]; then
         ok "resource $res"

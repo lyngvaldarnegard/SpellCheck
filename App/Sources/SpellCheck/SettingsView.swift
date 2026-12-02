@@ -1,6 +1,7 @@
 import SwiftUI
 import SpellCheckCore
 import SpellCheckEngine
+import SpellCheckStats
 
 /// SwiftUI settings window content: API configuration, global shortcut and
 /// app behaviour. Prompts live in their own Prompt Editor window.
@@ -282,107 +283,6 @@ struct SettingsView: View {
             saveState = .idle
             saveError = error.localizedDescription
         }
-    }
-}
-
-/// One way of writing a duration, using the system's decimal separator.
-private enum SecondsFormat {
-    static func string(_ seconds: Double) -> String {
-        String(format: "%.1f s", locale: Locale.current, seconds)
-    }
-}
-
-/// One horizontal box plot on a shared seconds axis: whiskers span the
-/// observed min–max, the box spans Q1–Q3, the line is the median and the
-/// dot marks the inter-quartile mean (the number the ranking and the
-/// progress ring use).
-private struct BoxPlot: View {
-    let stat: ResponseTimeEstimator.ModelStatistics
-    let axisMin: Double
-    let axisMax: Double
-    let width: CGFloat
-
-    /// Maps seconds onto the shared Q1–Q3 axis, clamped to the axis ends.
-    private func x(_ seconds: Double) -> CGFloat {
-        let clamped = min(max(seconds, axisMin), axisMax)
-        return CGFloat((clamped - axisMin) / max(axisMax - axisMin, 0.001)) * width
-    }
-
-    var body: some View {
-        let boxTop: CGFloat = 9
-        let boxHeight: CGFloat = 14
-        let midY = boxTop + boxHeight / 2
-        let q1 = x(stat.firstQuartileSeconds)
-        let median = x(stat.medianSeconds)
-        let q3 = x(stat.thirdQuartileSeconds)
-        let iqm = x(stat.interQuartileMeanSeconds)
-        ZStack(alignment: .topLeading) {
-            // Box: Q1 to Q3 (whiskers/min–max are deliberately not drawn
-            // — one slow outlier would stretch the whole axis).
-            RoundedRectangle(cornerRadius: 2)
-                .fill(Color.green.opacity(0.25))
-                .frame(width: max(q3 - q1, 2), height: boxHeight)
-                .offset(x: q1, y: boxTop)
-            // Median line.
-            Path { p in
-                p.move(to: CGPoint(x: median, y: boxTop))
-                p.addLine(to: CGPoint(x: median, y: boxTop + boxHeight))
-            }
-            .stroke(Color.primary, lineWidth: 1.5)
-            // IQM marker: RED so it contrasts with the green box and
-            // median details, ringed so it never disappears inside the box;
-            // its value is printed next to it in the same red.
-            Circle()
-                .fill(Color.red)
-                .frame(width: 8, height: 8)
-                .overlay(Circle().stroke(Color.primary.opacity(0.6), lineWidth: 1))
-                .offset(x: iqm - 4, y: midY - 4)
-            Text(Self.value(stat.interQuartileMeanSeconds))
-                .font(.system(size: 9))
-                .foregroundStyle(Color.red)
-                .offset(x: iqm + 6, y: 0)
-            // Numeric labels for Q1, median and Q3 under the plot.
-            // Labels that would collide are staggered onto a second line.
-            ForEach(Self.labelledPositions(q1: q1, median: median, q3: q3,
-                                           stat: stat), id: \.position) { item in
-                Text(item.text)
-                    .font(.system(size: 9))
-                    .foregroundStyle(.secondary)
-                    .offset(x: item.position, y: boxTop + boxHeight + 4 + CGFloat(item.line) * 11)
-            }
-        }
-        .frame(width: width, height: boxTop + boxHeight + 30)
-    }
-
-    private static func value(_ seconds: Double) -> String {
-        SecondsFormat.string(seconds)
-    }
-
-    /// The labelled elements (Q1, median, Q3), left to right. Each label
-    /// goes on the first of two staggered lines where it does not collide
-    /// with the previous label on that line — close values simply
-    /// alternate lines, so all three are always drawn.
-    private static func labelledPositions(
-        q1: CGFloat, median: CGFloat, q3: CGFloat,
-        stat: ResponseTimeEstimator.ModelStatistics
-    ) -> [(position: CGFloat, text: String, line: Int)] {
-        let all: [(CGFloat, Double)] = [
-            (q1, stat.firstQuartileSeconds),
-            (median, stat.medianSeconds),
-            (q3, stat.thirdQuartileSeconds),
-        ]
-        var lineEnds: [CGFloat] = [-.greatestFiniteMagnitude, -.greatestFiniteMagnitude]
-        var kept: [(position: CGFloat, text: String, line: Int)] = []
-        for (position, seconds) in all.sorted(by: { $0.0 < $1.0 }) {
-            var line = 0
-            while line < lineEnds.count && position - lineEnds[line] < 30 {
-                line += 1
-            }
-            if line >= lineEnds.count { line = lineEnds.count - 1 }
-            lineEnds[line] = position
-            kept.append((position, value(seconds), line))
-        }
-        return kept
     }
 }
 
