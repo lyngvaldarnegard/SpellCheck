@@ -23,8 +23,12 @@ The app was built by a different chat (Vibe Nuage Agent). The Vibe chat's job: h
   (default `models` + `providers.deepSeek`); `FallbackBackend` deleted;
   `ResponseTimeEstimator.purgeModels(withKeyPrefix:notIn:)` per source.
   Tests updated/added (Core migration + key helpers, Engine prefix purge +
-  provider pricing, App engine-rebuild). No Swift in sandbox — CI is the
-  check; real-Mac pending.
+  provider pricing, App engine-rebuild). CI GREEN on PR #38 (run
+  46844656828: Core/Engine tests ubuntu+macos, App build+package+verify+
+  launch smoke all pass) after fixing two build errors (doubly-optional
+  apiSources decode; missing SpellCheckCore import in ModelPricing) and the
+  providers schema (ProviderSection wrapping models). PR #34 (pricing display)
+  also fully green (run 46842931453). Real-Mac pending.
 
 ## Status (current session — model price display in the whitelist)
 
