@@ -57,6 +57,17 @@ original app, verifies the write) → status event (+ alert on failure).
 
 ## 3. Current state
 
+- **Per-model cost in the whitelist (task branch `vibe/model-prices-61cf2c`,
+  user request)**: new checked-in document
+  `App/Sources/SpellCheck/Resources/model-prices.json` (bundled via a new
+  `resources: [.process("Resources")]` in App/Package.swift) holds prices in
+  USD per 1M tokens keyed by the exact model IDs from GET /models, seeded from
+  https://docs.mistral.ai/inference/pricing (generalist chat models; a `_note`
+  key documents the format and is ignored by the parser). Engine
+  `ModelPriceList` parses it; the Settings whitelist (`ModelWhitelistField`)
+  shows each model's cost as **average of input + output price per 1M tokens**
+  (user decision: cached input is recorded in the file but NOT averaged).
+  Models without an entry show no cost. Not shipped yet — draft PR.
 - **v1.1.15 SHIPPED (01.12.2026)**: PR #33 merged (56571d1; `gh pr merge`/API
   merge was refused this session — "Merging via CLI is not allowed" — so the
   branch was merged locally and pushed to main, GitHub marked the PR merged).
