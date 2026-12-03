@@ -225,6 +225,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// The Response Times rows (whitelist try-order) for the two-finger-click
+    /// stats popover (issue #36).
+    func statsRows() -> [ResponseTimeList.Row] {
+        let whitelist = settings.whitelistedModels
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        return ResponseTimeList.rows(
+            whitelist: whitelist,
+            statistics: responseTimeEstimator?.statistics() ?? []
+        )
+    }
+
     private func makeBackend(from settings: AppSettings) -> any CorrectionBackend {
         let apiKey = settings.apiKey
         let baseURL = settings.baseURL

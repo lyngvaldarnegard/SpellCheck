@@ -108,7 +108,7 @@ public struct Settings: Codable, Equatable, Sendable {
         model: String = APIProvider.openAI.defaultModel,
         backupModel: String = "",
         whitelistedModels: [String] = [],
-        baseURL: String = APIProvider.openAI.baseURL,
+        baseURL: String = APIProvider.mistral.baseURL,
         sharedPrompt: String = Settings.defaultSharedPrompt,
         prompts: [Prompt] = [],
         launchAtLogin: Bool = false,
@@ -137,7 +137,7 @@ public struct Settings: Codable, Equatable, Sendable {
         model = try c.decodeIfPresent(String.self, forKey: .model) ?? APIProvider.openAI.defaultModel
         backupModel = try c.decodeIfPresent(String.self, forKey: .backupModel) ?? ""
         whitelistedModels = try c.decodeIfPresent([String].self, forKey: .whitelistedModels) ?? []
-        baseURL = try c.decodeIfPresent(String.self, forKey: .baseURL) ?? APIProvider.openAI.baseURL
+        baseURL = try c.decodeIfPresent(String.self, forKey: .baseURL) ?? APIProvider.mistral.baseURL
         // Settings files from versions before the shared prompt existed get
         // the editable default once; later user edits always win.
         sharedPrompt = try c.decodeIfPresent(String.self, forKey: .sharedPrompt) ?? Settings.defaultSharedPrompt
@@ -375,7 +375,7 @@ public enum APIProvider: String, CaseIterable, Sendable, Identifiable {
 
     public var baseURL: String {
         switch self {
-        case .mistral: return "https://api.mistral.ai/v1"
+        case .mistral: return "https://api.eu.mistral.ai/v1"
         case .openAI: return "https://api.openai.com/v1"
         case .deepSeek: return "https://api.deepseek.com/v1"
         case .openRouter: return "https://openrouter.ai/api/v1"

@@ -182,7 +182,7 @@ struct APIProviderTests {
             #expect(provider.baseURL.hasPrefix("http"))
             switch provider {
             case .mistral:
-                #expect(provider.baseURL == "https://api.mistral.ai/v1")
+                #expect(provider.baseURL == "https://api.eu.mistral.ai/v1")
                 #expect(provider.defaultModel.hasPrefix("mistral"))
             case .openAI:
                 #expect(provider.baseURL == "https://api.openai.com/v1")
@@ -201,8 +201,8 @@ struct APIProviderTests {
     }
 
     @Test func matchingProviderIsDetectedFromBaseURL() {
-        #expect(APIProvider.matching(baseURL: "https://api.mistral.ai/v1") == .mistral)
-        #expect(APIProvider.matching(baseURL: "  https://api.mistral.ai/v1  ") == .mistral)
+        #expect(APIProvider.matching(baseURL: "https://api.eu.mistral.ai/v1") == .mistral)
+        #expect(APIProvider.matching(baseURL: "  https://api.eu.mistral.ai/v1  ") == .mistral)
         #expect(APIProvider.matching(baseURL: "https://example.com/v1") == nil)
     }
 }
