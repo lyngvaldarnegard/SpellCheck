@@ -237,6 +237,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
     }
 
+    /// The model that answered the most recent successful request
+    /// (session-only), pinned to the bottom row of the stats popover.
+    func lastAnsweringModel() -> String? {
+        modelStatusLog.lastAnsweringModel
+    }
+
     private func makeBackend(from settings: AppSettings) -> any CorrectionBackend {
         let apiKey = settings.apiKey
         let baseURL = settings.baseURL

@@ -434,12 +434,23 @@ final class AccessibilityTextSource: TextSource, @unchecked Sendable {
         }
 
         // No selection info at all (e.g. Electron web areas): only paste when
-        // the app is still focused on the captured element.
+        // the target app is still focused on the captured element. The
+        // system-wide "focused application" lookup is nil for Electron/browser
+        // renderers even while the app is frontmost (the same reason the grab
+        // falls back to the frontmost pid), so use the target pid's app element
+        // here too, and the app element itself when it exposes no focused
+        // element. Without this fallback the replacement silently aborted in
+        // exactly the apps the grab fallback was added for.
         let systemWide = AXUIElementCreateSystemWide()
-        if let focusedApp = copyAttribute(kAXFocusedApplicationAttribute, from: systemWide, as: AXUIElement.self),
-           let focused = copyAttribute(kAXFocusedUIElementAttribute, from: focusedApp, as: AXUIElement.self),
-           CFEqual(focused, element) {
-            return
+        var focusedApp = copyAttribute(kAXFocusedApplicationAttribute, from: systemWide, as: AXUIElement.self)
+        if focusedApp == nil, target.pid != 0 {
+            focusedApp = AXUIElementCreateApplication(target.pid)
+        }
+        if let app = focusedApp {
+            let focused = copyAttribute(kAXFocusedUIElementAttribute, from: app, as: AXUIElement.self) ?? app
+            if CFEqual(focused, element) {
+                return
+            }
         }
         throw TextSourceError.selectionChanged(target.appName)
     }

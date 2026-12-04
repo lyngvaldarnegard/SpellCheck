@@ -5,10 +5,22 @@ import SpellCheckEngine
 /// Pure helpers behind the compact stats popover (issue #36): top-N rows,
 /// box-plot axis scaled to the shown rows only.
 enum TopStats {
-    /// The rows to show: the top of the try-order list, capped at `maxRows`.
-    static func shownRows(_ rows: [ResponseTimeList.Row], maxRows: Int) -> [ResponseTimeList.Row] {
+    /// The rows to show: the top of the try-order list, capped at `maxRows`,
+    /// with `pinnedModel` (the last-used model) always pinned to the bottom
+    /// row, even when it is not among the fastest `maxRows`. The total stays
+    /// at most `maxRows`; a pinned model missing from `rows` (not timed yet)
+    /// is appended as an untimed row.
+    static func shownRows(_ rows: [ResponseTimeList.Row], maxRows: Int, pinnedModel: String? = nil) -> [ResponseTimeList.Row] {
         guard maxRows > 0 else { return rows }
-        return Array(rows.prefix(maxRows))
+        let top = Array(rows.prefix(maxRows))
+        guard let pinnedModel, !pinnedModel.isEmpty else { return top }
+        let pinnedRow = rows.first(where: { $0.model == pinnedModel }) ?? ResponseTimeList.Row(model: pinnedModel)
+        var result = top.filter { $0.model != pinnedModel }
+        if result.count >= maxRows {
+            result = Array(result.prefix(maxRows - 1))
+        }
+        result.append(pinnedRow)
+        return result
     }
 
     /// Shared Q1–Q3 axis computed over the SHOWN rows only, so one wide
@@ -137,19 +149,23 @@ struct StatsRowView: View {
 }
 
 /// The compact statistics popover shown on two-finger click (issue #36):
-/// the top `maxRows` models of the whitelist try-order, with the box-plot
-/// axis scaled to the shown rows only.
+/// the top `maxRows` models of the whitelist try-order (the last-used model
+/// is pinned to the bottom row), with the box-plot axis scaled to the shown
+/// rows only.
 struct TopStatsView: View {
     let rows: [ResponseTimeList.Row]
     let maxRows: Int
+    /// The model that answered last, pinned to the bottom row when set.
+    let pinnedModel: String?
 
-    init(rows: [ResponseTimeList.Row], maxRows: Int = 5) {
+    init(rows: [ResponseTimeList.Row], maxRows: Int = 5, pinnedModel: String? = nil) {
         self.rows = rows
         self.maxRows = maxRows
+        self.pinnedModel = pinnedModel
     }
 
     var body: some View {
-        let shown = TopStats.shownRows(rows, maxRows: maxRows)
+        let shown = TopStats.shownRows(rows, maxRows: maxRows, pinnedModel: pinnedModel)
         if shown.isEmpty {
             Text("No response times learned yet — they are collected automatically as you use the app.")
                 .font(.footnote)

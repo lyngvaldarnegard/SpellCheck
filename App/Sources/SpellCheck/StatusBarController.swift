@@ -80,15 +80,18 @@ final class StatusBarController: NSObject {
             return
         }
         let rows = appDelegate?.statsRows() ?? []
+        // The last-used model is always pinned to the bottom row of the stats.
+        let lastUsedModel = appDelegate?.lastAnsweringModel()
+        let shownCount = TopStats.shownRows(rows, maxRows: 5, pinnedModel: lastUsedModel).count
         let popover = NSPopover()
         popover.behavior = .transient
         popover.animates = true
         popover.delegate = self
         popover.contentViewController = NSHostingController(
-            rootView: TopStatsView(rows: rows, maxRows: 5)
+            rootView: TopStatsView(rows: rows, maxRows: 5, pinnedModel: lastUsedModel)
                 .frame(width: 420)
         )
-        popover.contentSize = NSSize(width: 420, height: min(CGFloat(rows.count) * 58 + 40, 360))
+        popover.contentSize = NSSize(width: 420, height: min(CGFloat(shownCount) * 58 + 40, 360))
         if let button = statusItem.button {
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         }
