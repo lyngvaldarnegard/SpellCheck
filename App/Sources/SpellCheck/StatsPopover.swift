@@ -120,14 +120,24 @@ struct StatsRowView: View {
     let axisMin: Double
     let axisMax: Double
     let plotWidth: CGFloat
+    /// Same green "Answered the last request" marker as the Settings list.
+    let isLastUsed: Bool
 
     var body: some View {
         HStack(alignment: .center, spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(row.model)
-                    .font(.body.weight(.semibold))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                HStack(spacing: 4) {
+                    Text(row.model)
+                        .font(.body.weight(.semibold))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if isLastUsed {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.footnote)
+                            .foregroundStyle(.green)
+                            .help("Answered the last request")
+                    }
+                }
                 if let stat = row.statistics {
                     Text("\(stat.sampleCount) samples · IQM \(SecondsFormat.string(stat.interQuartileMeanSeconds))")
                         .font(.footnote)
@@ -177,8 +187,14 @@ struct TopStatsView: View {
                 let plotWidth = max(80, geo.size.width - 190)
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(shown) { row in
-                        StatsRowView(row: row, axisMin: axis.min, axisMax: axis.max, plotWidth: plotWidth)
-                            .frame(height: 50)
+                        StatsRowView(
+                            row: row,
+                            axisMin: axis.min,
+                            axisMax: axis.max,
+                            plotWidth: plotWidth,
+                            isLastUsed: row.model == pinnedModel
+                        )
+                        .frame(height: 50)
                     }
                 }
                 .padding(8)
