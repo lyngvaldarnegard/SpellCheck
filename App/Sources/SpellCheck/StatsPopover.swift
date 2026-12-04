@@ -22,10 +22,10 @@ enum TopStats {
                 }
                 return lhs.offset < rhs.offset
             case (nil, nil): return lhs.offset < rhs.offset
-            case (some, nil): return true
-            case (nil, some): return false
+            case (.some, nil): return true
+            case (nil, .some): return false
             }
-        }.map(\.element)
+        }.map { $0.element }
         var shown = Array(sorted.prefix(maxRows))
         if let pinnedModel, !pinnedModel.isEmpty, !shown.contains(where: { $0.model == pinnedModel }) {
             let pinnedRow = rows.first(where: { $0.model == pinnedModel }) ?? ResponseTimeList.Row(model: pinnedModel)
@@ -36,10 +36,10 @@ enum TopStats {
                 switch (lhs.element.statistics, rhs.element.statistics) {
                 case let (a?, b?): return a.interQuartileMeanSeconds < b.interQuartileMeanSeconds
                 case (nil, nil): return lhs.offset < rhs.offset
-                case (some, nil): return true
-                case (nil, some): return false
+                case (.some, nil): return true
+                case (nil, .some): return false
                 }
-            }.map(\.element)
+            }.map { $0.element }
         }
         return shown
     }
