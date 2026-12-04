@@ -225,6 +225,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// The model that served the most recent request (for the stats popover:
+    /// always listed, pinned at the bottom when not in the top rows).
+    private(set) var lastUsedModel: String?
+
     /// The Response Times rows (whitelist try-order) for the two-finger-click
     /// stats popover (issue #36).
     func statsRows() -> [ResponseTimeList.Row] {
@@ -428,6 +432,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             workingIndicator?.hide()
         case .requestTiming(let model, let seconds, let inputLength):
             // Learn from the finished request so the next ring is accurate.
+            lastUsedModel = model
             responseTimeEstimator?.record(model: model, inputLength: inputLength, seconds: seconds)
         }
         // Real API/configuration/permission errors still alert. Replacement

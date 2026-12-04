@@ -85,7 +85,7 @@ final class StatusBarController: NSObject {
         popover.animates = true
         popover.delegate = self
         popover.contentViewController = NSHostingController(
-            rootView: TopStatsView(rows: rows, maxRows: 5)
+            rootView: TopStatsView(rows: rows, maxRows: 5, lastUsed: appDelegate?.lastUsedModel)
                 .frame(width: 420)
         )
         popover.contentSize = NSSize(width: 420, height: min(CGFloat(rows.count) * 58 + 40, 360))

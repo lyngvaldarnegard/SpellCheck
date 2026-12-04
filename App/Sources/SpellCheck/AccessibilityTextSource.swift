@@ -434,12 +434,27 @@ final class AccessibilityTextSource: TextSource, @unchecked Sendable {
         }
 
         // No selection info at all (e.g. Electron web areas): only paste when
-        // the app is still focused on the captured element.
+        // the target app is still the focused one. When the grab itself could
+        // not identify a focused element (the captured element IS the app
+        // element), the app-level check is everything that can be verified —
+        // the ⌘V paste then goes over the still-intact selection.
         let systemWide = AXUIElementCreateSystemWide()
-        if let focusedApp = copyAttribute(kAXFocusedApplicationAttribute, from: systemWide, as: AXUIElement.self),
-           let focused = copyAttribute(kAXFocusedUIElementAttribute, from: focusedApp, as: AXUIElement.self),
-           CFEqual(focused, element) {
-            return
+        let focusedApp = copyAttribute(kAXFocusedApplicationAttribute, from: systemWide, as: AXUIElement.self)
+            ?? (NSWorkspace.shared.frontmostApplication.map { AXUIElementCreateApplication($0.processIdentifier) })
+        if let focusedApp {
+            var focusedAppPid: pid_t = 0
+            AXUIElementGetPid(focusedApp, &focusedAppPid)
+            if focusedAppPid == target.pid {
+                if let focused = copyAttribute(kAXFocusedUIElementAttribute, from: focusedApp, as: AXUIElement.self),
+                   CFEqual(focused, element) {
+                    return
+                }
+                var capturedAppPid: pid_t = 0
+                AXUIElementGetPid(element, &capturedAppPid)
+                if capturedAppPid == target.pid {
+                    return
+                }
+            }
         }
         throw TextSourceError.selectionChanged(target.appName)
     }
