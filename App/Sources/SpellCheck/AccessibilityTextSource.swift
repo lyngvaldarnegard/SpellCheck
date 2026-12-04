@@ -354,7 +354,9 @@ final class AccessibilityTextSource: TextSource, @unchecked Sendable {
     @discardableResult
     private func postCopyAction() -> Bool {
         let systemWide = AXUIElementCreateSystemWide()
-        guard let appElement = copyAttribute(kAXFocusedApplicationAttribute, from: systemWide, as: AXUIElement.self),
+        let appElement = copyAttribute(kAXFocusedApplicationAttribute, from: systemWide, as: AXUIElement.self)
+            ?? (NSWorkspace.shared.frontmostApplication.map { AXUIElementCreateApplication($0.processIdentifier) })
+        guard let appElement,
               let focused = copyAttribute(kAXFocusedUIElementAttribute, from: appElement, as: AXUIElement.self) else {
             return false
         }
