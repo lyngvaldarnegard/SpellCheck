@@ -5,22 +5,43 @@ import SpellCheckEngine
 /// Pure helpers behind the compact stats popover (issue #36): top-N rows,
 /// box-plot axis scaled to the shown rows only.
 enum TopStats {
-    /// The rows to show: the top of the try-order list, capped at `maxRows`,
-    /// with `pinnedModel` (the last-used model) always pinned to the bottom
-    /// row, even when it is not among the fastest `maxRows`. The total stays
-    /// at most `maxRows`; a pinned model missing from `rows` (not timed yet)
-    /// is appended as an untimed row.
+    /// The rows to show: sorted by IQM ascending (fastest first; untimed
+    /// models last, in try-order), capped at `maxRows`. `pinnedModel` (the
+    /// last-used model) is always included — swapped in for the slowest shown
+    /// row when it is not among the fastest `maxRows` — and keeps its own IQM
+    /// position (it is marked with the green icon, not forced to the bottom).
+    /// The total stays at most `maxRows`; a pinned model missing from `rows`
+    /// (not timed yet) is added as an untimed row.
     static func shownRows(_ rows: [ResponseTimeList.Row], maxRows: Int, pinnedModel: String? = nil) -> [ResponseTimeList.Row] {
         guard maxRows > 0 else { return rows }
-        let top = Array(rows.prefix(maxRows))
-        guard let pinnedModel, !pinnedModel.isEmpty else { return top }
-        let pinnedRow = rows.first(where: { $0.model == pinnedModel }) ?? ResponseTimeList.Row(model: pinnedModel)
-        var result = top.filter { $0.model != pinnedModel }
-        if result.count >= maxRows {
-            result = Array(result.prefix(maxRows - 1))
+        let sorted = rows.enumerated().sorted { lhs, rhs in
+            switch (lhs.element.statistics, rhs.element.statistics) {
+            case let (a?, b?):
+                if a.interQuartileMeanSeconds != b.interQuartileMeanSeconds {
+                    return a.interQuartileMeanSeconds < b.interQuartileMeanSeconds
+                }
+                return lhs.offset < rhs.offset
+            case (nil, nil): return lhs.offset < rhs.offset
+            case (some, nil): return true
+            case (nil, some): return false
+            }
+        }.map(\.element)
+        var shown = Array(sorted.prefix(maxRows))
+        if let pinnedModel, !pinnedModel.isEmpty, !shown.contains(where: { $0.model == pinnedModel }) {
+            let pinnedRow = rows.first(where: { $0.model == pinnedModel }) ?? ResponseTimeList.Row(model: pinnedModel)
+            if !shown.isEmpty { shown.removeLast() }
+            shown.append(pinnedRow)
+            // Re-sort so the pinned row sits at its own IQM position.
+            shown = shown.enumerated().sorted { lhs, rhs in
+                switch (lhs.element.statistics, rhs.element.statistics) {
+                case let (a?, b?): return a.interQuartileMeanSeconds < b.interQuartileMeanSeconds
+                case (nil, nil): return lhs.offset < rhs.offset
+                case (some, nil): return true
+                case (nil, some): return false
+                }
+            }.map(\.element)
         }
-        result.append(pinnedRow)
-        return result
+        return shown
     }
 
     /// Shared Q1–Q3 axis computed over the SHOWN rows only, so one wide
@@ -160,12 +181,12 @@ struct StatsRowView: View {
 
 /// The compact statistics popover shown on two-finger click (issue #36):
 /// the top `maxRows` models of the whitelist try-order (the last-used model
-/// is pinned to the bottom row), with the box-plot axis scaled to the shown
+/// always included and marked with a green check), with the box-plot axis scaled to the shown
 /// rows only.
 struct TopStatsView: View {
     let rows: [ResponseTimeList.Row]
     let maxRows: Int
-    /// The model that answered last, pinned to the bottom row when set.
+    /// The model that answered last — always included when set, marked with a green check.
     let pinnedModel: String?
 
     init(rows: [ResponseTimeList.Row], maxRows: Int = 5, pinnedModel: String? = nil) {

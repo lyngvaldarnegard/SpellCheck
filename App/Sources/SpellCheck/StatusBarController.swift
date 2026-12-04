@@ -80,7 +80,7 @@ final class StatusBarController: NSObject {
             return
         }
         let rows = appDelegate?.statsRows() ?? []
-        // The last-used model is always pinned to the bottom row of the stats.
+        // The last-used model is always included in the stats (green check marker).
         let lastUsedModel = appDelegate?.lastAnsweringModel()
         let shownCount = TopStats.shownRows(rows, maxRows: 5, pinnedModel: lastUsedModel).count
         let popover = NSPopover()
