@@ -58,6 +58,10 @@ private final class GrabDiagnostics {
 ///
 /// Editors expose their selection in very different ways, so grabbing works
 /// in layers:
+///   0. the focused application is taken from the system-wide AX element, and
+///      when that is nil (Electron/browser renderers: Notion headings, chat
+///      apps in a browser) from the frontmost app's pid instead; the focused
+///      element likewise falls back to the app element as search root,
 ///   1. `kAXSelectedTextAttribute` on the focused element (many apps),
 ///   2. the same attribute on a descendant of the focused element (web areas,
 ///      Electron/Chromium apps often put the text element deeper in the tree),
@@ -115,14 +119,24 @@ final class AccessibilityTextSource: TextSource, @unchecked Sendable {
         let deadline = Date().addingTimeInterval(Self.grabDeadline)
 
         let systemWide = AXUIElementCreateSystemWide()
-        guard let appElement = copyAttribute(kAXFocusedApplicationAttribute, from: systemWide, as: AXUIElement.self) else {
+        var appElement = copyAttribute(kAXFocusedApplicationAttribute, from: systemWide, as: AXUIElement.self)
+        if appElement == nil, pid != 0 {
+            // Fallback: the system-wide "focused application" can be nil for
+            // Electron/browser renderers (Notion headings, chat apps in a
+            // browser) even though an app is frontmost. Build the app element
+            // from the frontmost pid instead — that is what the user means by
+            // "the app I'm typing in".
+            appElement = AXUIElementCreateApplication(pid)
+            diag.add("system-wide focused app was nil; using frontmost pid")
+        }
+        guard let appElement else {
             axLog.error("grab failed: no focused application (pid \(pid))")
             throw TextSourceError.noText("\(appName): Accessibility reports no focused application")
         }
-        guard let focused = copyAttribute(kAXFocusedUIElementAttribute, from: appElement, as: AXUIElement.self) else {
-            axLog.error("grab failed: no focused element in frontmost app (pid \(pid))")
-            throw TextSourceError.noText("\(appName): Accessibility reports no focused element")
-        }
+        // If the app exposes no focused element, search from the app element
+        // itself: the BFS below is depth/size/deadline-limited, and web/Electron
+        // apps often keep the text element anywhere in the tree.
+        let focused = copyAttribute(kAXFocusedUIElementAttribute, from: appElement, as: AXUIElement.self) ?? appElement
 
         // Layer 1 & 2: an element that reports its selected text directly.
         if let editor = findEditorElement(root: focused, key: kAXSelectedTextAttribute, deadline: deadline),
