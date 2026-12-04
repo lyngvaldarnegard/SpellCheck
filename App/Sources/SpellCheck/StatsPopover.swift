@@ -10,8 +10,8 @@ enum TopStats {
     /// last-used model) is always included — swapped in for the slowest shown
     /// row when it is not among the fastest `maxRows` — and keeps its own IQM
     /// position (it is marked with the green icon, not forced to the bottom).
-    /// The total stays at most `maxRows`; a pinned model missing from `rows`
-    /// (not timed yet) is added as an untimed row.
+    /// The total stays at most `maxRows`; a pinned model that is not in
+    /// `rows` at all is ignored (it would displace a real row).
     static func shownRows(_ rows: [ResponseTimeList.Row], maxRows: Int, pinnedModel: String? = nil) -> [ResponseTimeList.Row] {
         guard maxRows > 0 else { return rows }
         let sorted = rows.enumerated().sorted { lhs, rhs in
@@ -27,8 +27,8 @@ enum TopStats {
             }
         }.map { $0.element }
         var shown = Array(sorted.prefix(maxRows))
-        if let pinnedModel, !pinnedModel.isEmpty, !shown.contains(where: { $0.model == pinnedModel }) {
-            let pinnedRow = rows.first(where: { $0.model == pinnedModel }) ?? ResponseTimeList.Row(model: pinnedModel)
+        if let pinnedModel, !pinnedModel.isEmpty, !shown.contains(where: { $0.model == pinnedModel }),
+           let pinnedRow = rows.first(where: { $0.model == pinnedModel }) {
             if !shown.isEmpty { shown.removeLast() }
             shown.append(pinnedRow)
             // Re-sort so the pinned row sits at its own IQM position.
