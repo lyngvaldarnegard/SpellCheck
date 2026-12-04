@@ -6,9 +6,16 @@ import SpellCheckEngine
 /// box-plot axis scaled to the shown rows only.
 enum TopStats {
     /// The rows to show: the top of the try-order list, capped at `maxRows`.
-    static func shownRows(_ rows: [ResponseTimeList.Row], maxRows: Int) -> [ResponseTimeList.Row] {
+    /// The last-used model is always included — pinned at the BOTTOM when it
+    /// is not already in the top `maxRows` (the row count stays `maxRows`).
+    static func shownRows(_ rows: [ResponseTimeList.Row], maxRows: Int, lastUsed: String? = nil) -> [ResponseTimeList.Row] {
         guard maxRows > 0 else { return rows }
-        return Array(rows.prefix(maxRows))
+        var shown = Array(rows.prefix(maxRows))
+        if let lastUsed, let row = rows.first(where: { $0.model == lastUsed }), !shown.contains(row) {
+            if shown.count >= maxRows { shown.removeLast() }
+            shown.append(row)
+        }
+        return shown
     }
 
     /// Shared Q1–Q3 axis computed over the SHOWN rows only, so one wide
@@ -142,14 +149,16 @@ struct StatsRowView: View {
 struct TopStatsView: View {
     let rows: [ResponseTimeList.Row]
     let maxRows: Int
+    let lastUsed: String?
 
-    init(rows: [ResponseTimeList.Row], maxRows: Int = 5) {
+    init(rows: [ResponseTimeList.Row], maxRows: Int = 5, lastUsed: String? = nil) {
         self.rows = rows
         self.maxRows = maxRows
+        self.lastUsed = lastUsed
     }
 
     var body: some View {
-        let shown = TopStats.shownRows(rows, maxRows: maxRows)
+        let shown = TopStats.shownRows(rows, maxRows: maxRows, lastUsed: lastUsed)
         if shown.isEmpty {
             Text("No response times learned yet — they are collected automatically as you use the app.")
                 .font(.footnote)

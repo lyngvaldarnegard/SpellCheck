@@ -30,6 +30,17 @@ struct TopStatsTests {
         #expect(TopStats.shownRows(rows, maxRows: 0).count == 3)
     }
 
+    @Test func lastUsedModelIsPinnedAtBottomAndCapHolds() {
+        let rows = (1...8).map { ResponseTimeList.Row(model: "m\($0)") }
+        // Last-used is outside the top 5: it replaces the 5th row, stays last.
+        let shown = TopStats.shownRows(rows, maxRows: 5, lastUsed: "m7")
+        #expect(shown.map(\.model) == ["m1", "m2", "m3", "m4", "m7"])
+        // Last-used already in the top 5: unchanged.
+        #expect(TopStats.shownRows(rows, maxRows: 5, lastUsed: "m2").map(\.model) == ["m1", "m2", "m3", "m4", "m5"])
+        // Unknown last-used: plain top 5.
+        #expect(TopStats.shownRows(rows, maxRows: 5, lastUsed: "nope").count == 5)
+    }
+
     @Test func axisIsScaledToShownRowsOnly() {
         // A wide model lower in the full list must not stretch the popover axis.
         let shown = [
