@@ -21,6 +21,23 @@ The app was built by a different chat (Vibe Nuage Agent). The Vibe chat's job: h
   (rate-only per 100 tokens, deliberate). Engine tests added; not run
   locally (no Swift in sandbox) — CI runs them; real-Mac feel pending.
 
+## Status (01.12.2026 — per-model cost display spec'd with Sigurd; on task branch, not shipped)
+
+- Sigurd wants the cost per model shown in the whitelist (Settings), to help
+  decide which models to whitelist. Source of truth: a separate JSON document
+  IN THE REPO — `App/Sources/SpellCheck/Resources/model-prices.json`, bundled
+  with the app via `resources: [.process("Resources")]` (first bundled
+  resource; icons were code-drawn until now). Seeded from
+  https://docs.mistral.ai/inference/pricing (generalist chat models, USD per
+  1M tokens; `_note` documents format; EU regional +10%). He/maintainer edits
+  the file to update prices — ships with the next release.
+- Display rule (his final decision): average of INPUT and OUTPUT price per 1M
+  tokens; cached input is recorded in the file but NOT averaged. Implemented
+  as `ModelPriceList.averageCostPerMillion` (Engine) + a per-row cost label in
+  `ModelWhitelistField` (SettingsView). Models without an entry show no cost.
+  Tests: parse/ignore-`_note`, average excludes cached, unknown → nil,
+  malformed → throws, label format. Not shipped — draft PR.
+
 ## Status (01.12.2026 — v1.1.15 shipped: whitelist exploration)
 
 - PR #33 merged to main (56571d1 — note: `gh pr merge`/merge API was refused

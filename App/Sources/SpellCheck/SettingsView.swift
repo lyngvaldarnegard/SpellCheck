@@ -54,6 +54,7 @@ struct SettingsView: View {
                     selection: $settings.whitelistedModels,
                     apiKey: settings.apiKey,
                     baseURL: settings.baseURL,
+                    prices: BundledModelPrices.load(),
                     onFetched: { models in controller.purgeUnknownModels?(models) }
                 )
                 .id("whitelist-\(settings.baseURL)")
@@ -360,6 +361,9 @@ private struct ModelWhitelistField: View {
     @Binding var selection: [String]
     let apiKey: String
     let baseURL: String
+    /// Prices from the bundled model-prices.json (nil when unreadable);
+    /// shown next to each model as the average of input + output price.
+    let prices: ModelPriceList?
     var onFetched: ([String]) -> Void = { _ in }
 
     @State private var availableModels: [String] = []
@@ -387,15 +391,24 @@ private struct ModelWhitelistField: View {
                 : selection
             if !listed.isEmpty {
                 ForEach(listed, id: \.self) { model in
-                    Toggle(model, isOn: Binding(
-                        get: { selection.contains(model) },
-                        set: { on in
-                            if on, !selection.contains(model) { selection.append(model) }
-                            else if !on { selection.removeAll { $0 == model } }
+                    HStack {
+                        Toggle(model, isOn: Binding(
+                            get: { selection.contains(model) },
+                            set: { on in
+                                if on, !selection.contains(model) { selection.append(model) }
+                                else if !on { selection.removeAll { $0 == model } }
+                            }
+                        ))
+                        .toggleStyle(.checkbox)
+                        .controlSize(.regular)
+                        Spacer()
+                        if let cost = prices?.averageCostPerMillion(for: model) {
+                            Text(ModelPriceList.format(costPerMillion: cost))
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
                         }
-                    ))
-                    .toggleStyle(.checkbox)
-                    .controlSize(.regular)
+                    }
                 }
             }
             if !availableModels.isEmpty {
@@ -413,7 +426,7 @@ private struct ModelWhitelistField: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else {
-                Text("\(selection.count) models whitelisted \u{2014} ranked automatically by speed; you control quality and cost.")
+                Text("\(selection.count) models whitelisted \u{2014} ranked automatically by speed; you control quality and cost. Cost shown per model is the average of input and output price per 1M tokens from model-prices.json (checked into the repo).")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -585,3 +598,14 @@ final class SettingsWindowController: NSWindowController {
 /// WindowGroup produced the stray "Loading…" window that macOS state
 /// restoration could raise (and switch Spaces) when the app activated for the
 /// picker — so there is no window scene at all anymore.
+
+/// Loads the bundled `model-prices.json` (checked into the repo at
+/// App/Sources/SpellCheck/Resources/) once; nil when missing/unreadable, in
+/// which case the whitelist simply shows no per-model cost.
+private enum BundledModelPrices {
+    static func load() -> ModelPriceList? {
+        guard let url = Bundle.main.url(forResource: "model-prices", withExtension: "json"),
+              let data = try? Data(contentsOf: url) else { return nil }
+        return try? ModelPriceList(data: data)
+    }
+}

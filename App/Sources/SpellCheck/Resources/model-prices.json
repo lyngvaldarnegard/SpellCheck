@@ -1,0 +1,12 @@
+{
+  "_note": "Model prices in USD per 1M tokens (global endpoint), from https://docs.mistral.ai/inference/pricing — edit THIS file to update prices; it ships bundled with the app and is shown in Settings next to each whitelisted model. Keys must match the model IDs exactly as the provider's GET /models returns them (e.g. mistral-small-latest). 'cachedInputPerMillion' is recorded but NOT included in the displayed cost: SpellCheck shows the average of input and output price only. EU regional endpoints cost +10%. Models missing here show no cost in the UI.",
+  "models": {
+    "mistral-small-latest": { "inputPerMillion": 0.15, "outputPerMillion": 0.6 },
+    "mistral-large-latest": { "inputPerMillion": 0.7, "cachedInputPerMillion": 0.07, "outputPerMillion": 2.1 },
+    "ministral-3b-latest": { "inputPerMillion": 0.1, "outputPerMillion": 0.1 },
+    "ministral-8b-latest": { "inputPerMillion": 0.15, "outputPerMillion": 0.15 },
+    "magistral-small-latest": { "inputPerMillion": 0.5, "outputPerMillion": 1.5 },
+    "magistral-medium-latest": { "inputPerMillion": 2, "outputPerMillion": 5 },
+    "mistral-7b": { "inputPerMillion": 0.25, "outputPerMillion": 0.25 }
+  }
+}

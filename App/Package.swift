@@ -20,7 +20,8 @@ let package = Package(
                 .product(name: "SpellCheckEngine", package: "Engine"),
                 .product(name: "Sparkle", package: "Sparkle")
             ],
-            path: "Sources/SpellCheck"
+            path: "Sources/SpellCheck",
+            resources: [.process("Resources")]
         ),
         .testTarget(
             name: "SpellCheckTests",
