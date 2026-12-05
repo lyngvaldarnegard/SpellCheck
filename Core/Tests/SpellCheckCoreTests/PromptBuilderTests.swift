@@ -86,6 +86,7 @@ struct PromptBuilderTests {
         let system = messages[0].content
         #expect(system.contains("exact paragraph and line structure"))
         #expect(system.contains("do NOT split, merge, add, or remove paragraphs"))
+        #expect(system.contains("UNLESS the instruction explicitly asks to restructure"))
         #expect(system.contains("do NOT add Markdown formatting"))
     }
 

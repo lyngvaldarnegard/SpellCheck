@@ -38,8 +38,10 @@ public enum PromptBuilder {
             asks for a translation or another language. Preserve the original meaning, \
             names, numbers, dates, links, and line breaks unless the instruction says otherwise. \
             Preserve the exact paragraph and line structure of the text: do NOT split, merge, \
-            add, or remove paragraphs, headings, list items, or blank lines, and do NOT add \
-            Markdown formatting (**, *, `, etc.) unless the instruction explicitly asks for it.
+            add, or remove paragraphs, headings, list items, or blank lines — UNLESS the \
+            instruction explicitly asks to restructure the text (e.g. convert to bullet \
+            points or a list). Do NOT add Markdown formatting (**, *, `, etc.) unless the \
+            instruction explicitly asks for it.
             """
         )
         return parts.joined(separator: "\n\n")
