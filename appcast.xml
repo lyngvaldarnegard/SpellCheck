@@ -6,11 +6,11 @@
     <description>SpellCheck updates</description>
     <language>en</language>
     <item>
-      <title>Version 1.1.22</title>
-      <pubDate>Fri, 04 Dec 2026 22:27:48 +0000</pubDate>
-      <sparkle:shortVersionString>1.1.22</sparkle:shortVersionString>
-      <sparkle:version>1.1.22</sparkle:version>
-      <enclosure url="https://github.com/lyngvaldarnegard/SpellCheck/releases/download/v1.1.22/SpellCheck-macOS.zip" sparkle:edSignature="7ub79ttcvbXpIOz6k3+dEb5i1mXbNXO9784KiDS43JWX0EplpCwMn1YpayzJ+QME0IQ9uon4OGEWBzOjBJphBQ==" length="2241119" type="application/octet-stream"/>
+      <title>Version 1.1.23</title>
+      <pubDate>Sat, 05 Dec 2026 00:46:49 +0000</pubDate>
+      <sparkle:shortVersionString>1.1.23</sparkle:shortVersionString>
+      <sparkle:version>1.1.23</sparkle:version>
+      <enclosure url="https://github.com/lyngvaldarnegard/SpellCheck/releases/download/v1.1.23/SpellCheck-macOS.zip" sparkle:edSignature="68dcFyX2qi1ERNRtMIHD0kku++NqpdcuHJqzE+tg1GQ4iOTAcRfK9g4s9yW4wGiLALnKqI5HO0yuNfz/DHgbAQ==" length="2254436" type="application/octet-stream"/>
     </item>
   </channel>
 </rss>
