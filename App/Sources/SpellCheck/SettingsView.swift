@@ -368,6 +368,9 @@ private struct ModelWhitelistField: View {
     /// The fetched list can be huge: collapsed by default, only the
     /// whitelisted models are shown; expand to check more.
     @State private var showAllModels = false
+    /// Per-model prices from docs/model-pricing.json (Mistral only),
+    /// shown as the average of input and output next to each model.
+    @State private var prices: [String: ModelPricing.Document.Entry] = [:]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -387,13 +390,22 @@ private struct ModelWhitelistField: View {
                 : selection
             if !listed.isEmpty {
                 ForEach(listed, id: \.self) { model in
-                    Toggle(model, isOn: Binding(
+                    Toggle(isOn: Binding(
                         get: { selection.contains(model) },
                         set: { on in
                             if on, !selection.contains(model) { selection.append(model) }
                             else if !on { selection.removeAll { $0 == model } }
                         }
-                    ))
+                    )) {
+                        HStack(spacing: 8) {
+                            Text(model)
+                            if let entry = prices[model] {
+                                Text(ModelPricing.format(average: ModelPricing.average(entry)) + " avg")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
                     .toggleStyle(.checkbox)
                     .controlSize(.regular)
                 }
@@ -417,6 +429,22 @@ private struct ModelWhitelistField: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
+            if !prices.isEmpty {
+                Text("Prices are the average of input and output per 1M tokens from docs/model-pricing.json (Mistral pricing page).")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .task { await loadPrices() }
+    }
+
+    private func loadPrices() async {
+        guard let host = URL(string: baseURL)?.host?.lowercased(), host.hasSuffix("mistral.ai") else { return }
+        do {
+            let fetched = try await ModelPricing.fetch()
+            await MainActor.run { prices = fetched }
+        } catch {
+            prices = [:]
         }
     }
 
