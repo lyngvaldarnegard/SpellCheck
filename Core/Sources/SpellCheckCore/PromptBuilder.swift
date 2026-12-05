@@ -36,7 +36,12 @@ public enum PromptBuilder {
             such formatting when the instruction or the text explicitly requires it. \
             Preserve the original language of the text unless the instruction explicitly \
             asks for a translation or another language. Preserve the original meaning, \
-            names, numbers, dates, links, and line breaks unless the instruction says otherwise.
+            names, numbers, dates, links, and line breaks unless the instruction says otherwise. \
+            Preserve the exact paragraph and line structure of the text: do NOT split, merge, \
+            add, or remove paragraphs, headings, list items, or blank lines — UNLESS the \
+            instruction explicitly asks to restructure the text (e.g. convert to bullet \
+            points or a list). Do NOT add Markdown formatting (**, *, `, etc.) unless the \
+            instruction explicitly asks for it.
             """
         )
         return parts.joined(separator: "\n\n")

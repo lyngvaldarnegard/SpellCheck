@@ -81,6 +81,15 @@ struct PromptBuilderTests {
         #expect(system.contains("translation"))
     }
 
+    @Test func systemPromptDemandsParagraphStructurePreservation() {
+        let messages = PromptBuilder.messages(prompt: "Fix spelling", sharedPrompt: "", text: "x")
+        let system = messages[0].content
+        #expect(system.contains("exact paragraph and line structure"))
+        #expect(system.contains("do NOT split, merge, add, or remove paragraphs"))
+        #expect(system.contains("UNLESS the instruction explicitly asks to restructure"))
+        #expect(system.contains("Do NOT add Markdown formatting"))
+    }
+
     // MARK: Lenient response parsing (issue #11)
 
     @Test func responseContentDecodesPartArrays() throws {
