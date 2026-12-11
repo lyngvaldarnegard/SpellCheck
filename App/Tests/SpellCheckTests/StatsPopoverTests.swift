@@ -64,3 +64,71 @@ struct TopStatsTests {
         #expect(APIProvider.matching(baseURL: "https://api.eu.mistral.ai/v1") == .mistral)
     }
 }
+
+struct PlotLabelsTests {
+
+    @Test func rightmostBoundLabelEndsAtThePlotEdge() {
+        let placements = PlotLabels.placements(
+            for: [PlotLabel(anchor: 0, width: 30), PlotLabel(anchor: 120, width: 30)],
+            containerWidth: 120
+        )
+        #expect(placements[0].x == 0)
+        #expect(placements[1].x == 90)
+    }
+
+    @Test func everyLabelStaysInsideThePlot() {
+        let labels = [
+            PlotLabel(anchor: 0, width: 30),
+            PlotLabel(anchor: 95, width: 30),
+            PlotLabel(anchor: 120, width: 30),
+        ]
+        let placements = PlotLabels.placements(for: labels, containerWidth: 120)
+        for (label, placement) in zip(labels, placements) {
+            #expect(placement.x >= 0)
+            #expect(placement.x + label.width <= 120)
+        }
+    }
+
+    @Test func placementsFollowTheGivenOrderNotTheAxisOrder() {
+        let placements = PlotLabels.placements(
+            for: [PlotLabel(anchor: 120, width: 30), PlotLabel(anchor: 0, width: 30)],
+            containerWidth: 120
+        )
+        #expect(placements[0].x == 90)
+        #expect(placements[1].x == 0)
+    }
+
+    @Test func closeLabelsStackOnSeparateLines() {
+        let placements = PlotLabels.placements(
+            for: [PlotLabel(anchor: 100, width: 30), PlotLabel(anchor: 102, width: 30)],
+            containerWidth: 120
+        )
+        // The right label is pulled back to 90, so both land close together and
+        // the second one moves to the next line instead of overlapping.
+        #expect(placements[0].x == 90)
+        #expect(placements[0].line != placements[1].line)
+    }
+
+    @Test func labelsThatDoNotTouchShareOneLine() {
+        let placements = PlotLabels.placements(
+            for: [PlotLabel(anchor: 0, width: 30), PlotLabel(anchor: 60, width: 30)],
+            containerWidth: 200
+        )
+        #expect(placements[0].line == 0)
+        #expect(placements[1].line == 0)
+    }
+
+    @Test func narrowPlotsKeepLabelsAtTheLeftEdge() {
+        #expect(PlotLabels.leadingX(for: 50, width: 30, containerWidth: 20) == 0)
+    }
+
+    @Test func valueLabelFlipsLeftOfTheDotNearTheRightEdge() {
+        // 115 + 6 + 30 overflows the plot, so it goes left of the dot instead.
+        #expect(PlotLabels.valueLabelX(for: 115, width: 30, containerWidth: 120) == 79)
+        #expect(PlotLabels.valueLabelX(for: 10, width: 30, containerWidth: 120) == 16)
+        // No room on either side: it is pulled back inside anyway.
+        let squeezed = PlotLabels.valueLabelX(for: 58, width: 60, containerWidth: 60)
+        #expect(squeezed >= 0)
+        #expect(squeezed + 60 <= 60)
+    }
+}
