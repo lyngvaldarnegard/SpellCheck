@@ -17,7 +17,8 @@ The app was built by a different chat (Vibe Nuage Agent). The Vibe chat's job: h
   420 pt popover window. The old staggering loop only moved labels DOWN
   (fixed 30 pt leading-to-leading distance), never back inwards, and the IQM
   value above the dot was drawn at `iqm + 6` with no room check.
-- Fix (PR #47, draft): a new pure `PlotLabels` helper in `StatsPopover.swift`
+- Fix (PR #47, merged as 1fa8372; **v1.1.24 SHIPPED 12.12.2026**): a new pure
+  `PlotLabels` helper in `StatsPopover.swift`
   measures each label text (system font, 9 pt), clamps it inside
   `0...plotWidth` and puts a label on the second line only when it would
   touch its neighbour; the IQM value flips to the left of the dot when the
@@ -27,9 +28,17 @@ The app was built by a different chat (Vibe Nuage Agent). The Vibe chat's job: h
   past the padded area.
 - 6 new tests (`PlotLabelsTests` in `App/Tests/SpellCheckTests/
   StatsPopoverTests.swift`). NOT run locally — no Swift toolchain in the
-  sandbox; the macOS `app-build` CI job is the build/test check. The visual
-  result is NOT verified on a Mac yet; issue #36 stays open until Sigurd
-  confirms the popover on his Mac.
+  sandbox; CI was green on the PR (`App build (macOS)` includes
+  `swift build -c release`, `swift test`, package + verify-bundle + launch
+  smoke test).
+- **Release v1.1.24** cut by pushing branch `v1.1.24` (release run
+  48982405540, green, ~23 min): GitHub release v1.1.24 published
+  12.12.2026 14:18 UTC with `SpellCheck-macOS.zip` (2 264 977 bytes, plist
+  `CFBundleVersion` 1.1.24, unchanged `SUPublicEDKey`) + `appcast.xml`;
+  appcast on main `fe5fe4a` now says 1.1.24 with a valid `sparkle:edSignature`.
+  User-facing notes: `scripts/release-notes/v1.1.24.md`.
+- The popover's visual result is still NOT verified on a Mac; issue #36 stays
+  open until Sigurd confirms the numbers are no longer clipped.
 
 ## Status (session before 11.12.2026 — progress-ring estimate learns the fixed per-request latency)
 

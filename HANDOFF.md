@@ -57,7 +57,8 @@ original app, verifies the write) → status event (+ alert on failure).
 
 ## 3. Current state
 
-- **Stats popover label clipping (11.12.2026 — PR #47, NOT verified)**: in the
+- **Stats popover label clipping (11.12.2026 — v1.1.24 SHIPPED; fix NOT yet
+  user-verified)**: in the
   two-finger-click statistics popover (issue #36) the Q1/median/Q3 labels at
   the right end of the axis were drawn with their left edge on the value's
   position, so the widest Q3 label ran past the plot and was cut off by the
@@ -67,7 +68,12 @@ original app, verifies the write) → status event (+ alert on failure).
   plot width also reserves the row's real padding. Covered by
   `PlotLabelsTests`; no Swift toolchain in the sandbox, so the macOS
   `app-build` CI job was the only build/test check and the popover itself has
-  NOT been looked at on a Mac. Details in VIBE-CONTEXT.md.
+  NOT been looked at on a Mac. Merged as 1fa8372 and released as **v1.1.24**
+  (release run 48982405540 green; zip 2 264 977 bytes, `CFBundleVersion`
+  1.1.24, valid `sparkle:edSignature`; appcast on main `fe5fe4a`; notes in
+  `scripts/release-notes/v1.1.24.md`). Issue #36 stays open until Sigurd
+  confirms on his Mac that the rightmost numbers are readable.
+  Details in VIBE-CONTEXT.md.
 - **v1.1.15 SHIPPED (01.12.2026)**: PR #33 merged (56571d1; `gh pr merge`/API
   merge was refused this session — "Merging via CLI is not allowed" — so the
   branch was merged locally and pushed to main, GitHub marked the PR merged).
