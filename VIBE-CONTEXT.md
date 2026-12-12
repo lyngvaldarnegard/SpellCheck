@@ -6,7 +6,32 @@ Sigurd's macOS menu-bar app that corrects text in any app: select text (or place
 
 The app was built by a different chat (Vibe Nuage Agent). The Vibe chat's job: hold the standing context and build the next-phase prompt with the prompt-bygger skill.
 
-## Status (current session — progress-ring estimate learns the fixed per-request latency)
+## Status (11.12.2026 — stats popover: box-plot labels stay inside the plot)
+
+- User report with a screenshot of the two-finger-click statistics popover
+  (issue #36): the Q1/median/Q3 numbers at the right end of the axis were cut
+  off (`12,4` truncated, and one row's max label was missing entirely).
+- Root cause: `BoxPlot` drew each bound label with its LEFT edge on the
+  value's axis position, so a bound at the axis maximum (always the widest
+  Q3) started exactly at the plot's right edge and its text ran out of the
+  420 pt popover window. The old staggering loop only moved labels DOWN
+  (fixed 30 pt leading-to-leading distance), never back inwards, and the IQM
+  value above the dot was drawn at `iqm + 6` with no room check.
+- Fix (PR #47, draft): a new pure `PlotLabels` helper in `StatsPopover.swift`
+  measures each label text (system font, 9 pt), clamps it inside
+  `0...plotWidth` and puts a label on the second line only when it would
+  touch its neighbour; the IQM value flips to the left of the dot when the
+  right side has no room. `TopStatsView` derives the plot width from the
+  row's real label column (170), spacing (8) and padding (16) instead of a
+  hard-coded 190, so the axis ends 8 pt inside the popover instead of 4 pt
+  past the padded area.
+- 6 new tests (`PlotLabelsTests` in `App/Tests/SpellCheckTests/
+  StatsPopoverTests.swift`). NOT run locally — no Swift toolchain in the
+  sandbox; the macOS `app-build` CI job is the build/test check. The visual
+  result is NOT verified on a Mac yet; issue #36 stays open until Sigurd
+  confirms the popover on his Mac.
+
+## Status (session before 11.12.2026 — progress-ring estimate learns the fixed per-request latency)
 
 - User report: editing a **single word** made the cursor ring spin round and
   round instead of estimating the duration. Root cause:

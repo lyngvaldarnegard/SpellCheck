@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import SwiftUI
 import SpellCheckEngine
@@ -61,6 +62,75 @@ enum SecondsFormat {
     }
 }
 
+/// One label to place under a box plot: the axis position of its value and the
+/// measured width of the text that will be drawn.
+struct PlotLabel: Equatable {
+    let anchor: CGFloat
+    let width: CGFloat
+}
+
+/// Where one label's text is drawn: leading x offset of its own left edge and
+/// which of the stacked label lines it sits on (0 is closest to the box).
+struct PlotLabelPlacement: Equatable {
+    let x: CGFloat
+    let line: Int
+}
+
+/// Label geometry for the compact box plot (issue #36). Close values are still
+/// stacked on separate lines so they never overlap, but every label is also
+/// kept inside the plot: a bound sitting at the right end of the axis, or an
+/// IQM dot near it, used to be drawn past the plot edge and was cut off by the
+/// popover window.
+enum PlotLabels {
+    static let maximumLines = 2
+    static let minimumGap: CGFloat = 4
+    static let valueLabelGap: CGFloat = 6
+
+    /// Leading x that keeps a text of `width` inside `0...containerWidth`,
+    /// as close to its anchor as that allows.
+    static func leadingX(for anchor: CGFloat, width: CGFloat, containerWidth: CGFloat) -> CGFloat {
+        let rightmost = Swift.max(containerWidth - width, 0)
+        return Swift.min(Swift.max(anchor, 0), rightmost)
+    }
+
+    /// Placement for every label, in the order given. Labels claim a line in
+    /// anchor order: the first line whose previous label ends at least
+    /// `minimumGap` to the left, otherwise the line that ends earliest.
+    static func placements(
+        for labels: [PlotLabel],
+        containerWidth: CGFloat,
+        maxLines: Int = PlotLabels.maximumLines,
+        minimumGap: CGFloat = PlotLabels.minimumGap
+    ) -> [PlotLabelPlacement] {
+        let lineCount = Swift.max(maxLines, 1)
+        var lineEnds = [CGFloat](repeating: -.greatestFiniteMagnitude, count: lineCount)
+        var placed = [PlotLabelPlacement](repeating: PlotLabelPlacement(x: 0, line: 0), count: labels.count)
+        let order = labels.indices.sorted { labels[$0].anchor < labels[$1].anchor }
+        for index in order {
+            let label = labels[index]
+            let x = leadingX(for: label.anchor, width: label.width, containerWidth: containerWidth)
+            let free = lineEnds.firstIndex { x - $0 >= minimumGap }
+            let line = free ?? lineEnds.indices.min { lineEnds[$0] < lineEnds[$1] } ?? 0
+            lineEnds[line] = x + label.width
+            placed[index] = PlotLabelPlacement(x: x, line: line)
+        }
+        return placed
+    }
+
+    /// Leading x for the value printed above the IQM dot: right of the dot when
+    /// it fits, otherwise left of it, otherwise as far inside as possible.
+    static func valueLabelX(
+        for dot: CGFloat,
+        width: CGFloat,
+        containerWidth: CGFloat,
+        gap: CGFloat = PlotLabels.valueLabelGap
+    ) -> CGFloat {
+        if dot + gap + width <= containerWidth { return dot + gap }
+        if dot - gap - width >= 0 { return dot - gap - width }
+        return leadingX(for: dot + gap, width: width, containerWidth: containerWidth)
+    }
+}
+
 /// One horizontal box plot on a shared seconds axis: box = Q1–Q3, line =
 /// median, red dot = IQM.
 struct BoxPlot: View {
@@ -68,6 +138,18 @@ struct BoxPlot: View {
     let axisMin: Double
     let axisMax: Double
     let width: CGFloat
+
+    private static let labelSize: CGFloat = 9
+
+    private static var labelFont: Font { Font.system(size: BoxPlot.labelSize) }
+
+    private static var labelAttributes: [NSAttributedString.Key: Any] {
+        [.font: NSFont.systemFont(ofSize: BoxPlot.labelSize)]
+    }
+
+    private static func textWidth(_ text: String) -> CGFloat {
+        (text as NSString).size(withAttributes: BoxPlot.labelAttributes).width
+    }
 
     private func x(_ seconds: Double) -> CGFloat {
         let clamped = min(max(seconds, axisMin), axisMax)
@@ -82,6 +164,20 @@ struct BoxPlot: View {
         let median = x(stat.medianSeconds)
         let q3 = x(stat.thirdQuartileSeconds)
         let iqm = x(stat.interQuartileMeanSeconds)
+        let labels = Self.boundLabels(
+            q1: q1, median: median, q3: q3,
+            stat: stat
+        )
+        let placements = PlotLabels.placements(
+            for: labels.map { PlotLabel(anchor: $0.position, width: Self.textWidth($0.text)) },
+            containerWidth: width
+        )
+        let iqmText = SecondsFormat.string(stat.interQuartileMeanSeconds)
+        let iqmLabelX = PlotLabels.valueLabelX(
+            for: iqm,
+            width: Self.textWidth(iqmText),
+            containerWidth: width
+        )
         ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 2)
                 .fill(Color.green.opacity(0.25))
@@ -97,41 +193,37 @@ struct BoxPlot: View {
                 .frame(width: 8, height: 8)
                 .overlay(Circle().stroke(Color.primary.opacity(0.6), lineWidth: 1))
                 .offset(x: iqm - 4, y: midY - 4)
-            Text(SecondsFormat.string(stat.interQuartileMeanSeconds))
-                .font(.system(size: 9))
+            Text(iqmText)
+                .font(Self.labelFont)
                 .foregroundStyle(Color.red)
-                .offset(x: iqm + 6, y: 0)
-            ForEach(Self.labelledPositions(q1: q1, median: median, q3: q3, stat: stat), id: \.position) { item in
-                Text(item.text)
-                    .font(.system(size: 9))
+                .offset(x: iqmLabelX, y: 0)
+            ForEach(labels.indices, id: \.self) { index in
+                Text(labels[index].text)
+                    .font(Self.labelFont)
                     .foregroundStyle(.secondary)
-                    .offset(x: item.position, y: boxTop + boxHeight + 4 + CGFloat(item.line) * 11)
+                    .offset(
+                        x: placements[index].x,
+                        y: boxTop + boxHeight + 4 + CGFloat(placements[index].line) * 11
+                    )
             }
         }
         .frame(width: width, height: boxTop + boxHeight + 30)
     }
 
-    private static func labelledPositions(
+    private struct BoundLabel {
+        let position: CGFloat
+        let text: String
+    }
+
+    private static func boundLabels(
         q1: CGFloat, median: CGFloat, q3: CGFloat,
         stat: ResponseTimeEstimator.ModelStatistics
-    ) -> [(position: CGFloat, text: String, line: Int)] {
-        let all: [(CGFloat, Double)] = [
-            (q1, stat.firstQuartileSeconds),
-            (median, stat.medianSeconds),
-            (q3, stat.thirdQuartileSeconds),
+    ) -> [BoundLabel] {
+        [
+            BoundLabel(position: q1, text: SecondsFormat.string(stat.firstQuartileSeconds)),
+            BoundLabel(position: median, text: SecondsFormat.string(stat.medianSeconds)),
+            BoundLabel(position: q3, text: SecondsFormat.string(stat.thirdQuartileSeconds)),
         ]
-        var lineEnds: [CGFloat] = [-.greatestFiniteMagnitude, -.greatestFiniteMagnitude]
-        var kept: [(position: CGFloat, text: String, line: Int)] = []
-        for (position, seconds) in all.sorted(by: { $0.0 < $1.0 }) {
-            var line = 0
-            while line < lineEnds.count && position - lineEnds[line] < 30 {
-                line += 1
-            }
-            if line >= lineEnds.count { line = lineEnds.count - 1 }
-            lineEnds[line] = position
-            kept.append((position, SecondsFormat.string(seconds), line))
-        }
-        return kept
     }
 }
 
@@ -144,8 +236,12 @@ struct StatsRowView: View {
     /// Same green "Answered the last request" marker as the Settings list.
     let isLastUsed: Bool
 
+    static let labelColumnWidth: CGFloat = 170
+    static let columnSpacing: CGFloat = 8
+    static let contentPadding: CGFloat = 8
+
     var body: some View {
-        HStack(alignment: .center, spacing: 8) {
+        HStack(alignment: .center, spacing: Self.columnSpacing) {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) {
                     Text(row.model)
@@ -169,7 +265,7 @@ struct StatsRowView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .frame(width: 170, alignment: .leading)
+            .frame(width: Self.labelColumnWidth, alignment: .leading)
             if let stat = row.statistics {
                 BoxPlot(stat: stat, axisMin: axisMin, axisMax: axisMax, width: plotWidth)
             } else {
@@ -201,11 +297,15 @@ struct TopStatsView: View {
             Text("No response times learned yet — they are collected automatically as you use the app.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-                .padding(8)
+                .padding(StatsRowView.contentPadding)
         } else {
             let axis = TopStats.axis(for: shown)
             GeometryReader { geo in
-                let plotWidth = max(80, geo.size.width - 190)
+                let plotWidth = max(
+                    80,
+                    geo.size.width - StatsRowView.contentPadding * 2
+                        - StatsRowView.labelColumnWidth - StatsRowView.columnSpacing
+                )
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(shown) { row in
                         StatsRowView(
@@ -218,7 +318,7 @@ struct TopStatsView: View {
                         .frame(height: 50)
                     }
                 }
-                .padding(8)
+                .padding(StatsRowView.contentPadding)
             }
             .frame(height: CGFloat(shown.count) * 58 + 16)
         }
