@@ -54,10 +54,27 @@ struct SettingsView: View {
                     selection: $settings.whitelistedModels,
                     apiKey: settings.apiKey,
                     baseURL: settings.baseURL,
-                    onFetched: { models in controller.purgeUnknownModels?(models) }
+                    onFetched: { models in controller.purgeUnknownModels?(nil, models) }
                 )
                 .id("whitelist-\(settings.baseURL)")
                 Text("All text editing runs through this API. Get a key at your provider's dashboard (e.g. console.mistral.ai).")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("More API keys") {
+                ForEach(settings.extraSources) { source in
+                    ExtraSourceEditor(
+                        source: extraSourceBinding(source.id),
+                        onRemove: { settings.extraSources.removeAll { $0.id == source.id } },
+                        onFetched: { models in controller.purgeUnknownModels?(source.id, models) }
+                    )
+                    .id(source.id)
+                }
+                Button("Add API key") {
+                    settings.extraSources.append(APISource())
+                }
+                Text("Every whitelisted model from every key joins one pool with the main API above. Each request goes to the fastest model in the pool, and if it fails the next fastest is tried. Removing a key here never changes the main API.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -158,8 +175,8 @@ struct SettingsView: View {
     /// them, and a re-whitelisted model's learned history returns instantly.
     @ViewBuilder
     private var responseTimes: some View {
-        let rows = ResponseTimeList.rows(
-            whitelist: settings.whitelistedModels,
+        let rows = AppDelegate.responseTimeRows(
+            settings: settings,
             statistics: controller.responseTimeStats?() ?? []
         )
         if rows.isEmpty {
@@ -203,7 +220,7 @@ struct SettingsView: View {
         let answeredLast = controller.modelStatusLog?.lastAnsweringModel == row.model
         return HStack(alignment: .center, spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(row.model)
+                Text(row.title)
                     .font(.body.weight(.semibold))
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -250,6 +267,20 @@ struct SettingsView: View {
                 .controlSize(.small)
             }
         }
+    }
+
+    /// Binding to one extra source, looked up by id on every access — never
+    /// by index, so removing a source while SwiftUI still renders its row
+    /// cannot hit an out-of-range index.
+    private func extraSourceBinding(_ id: UUID) -> Binding<APISource> {
+        Binding(
+            get: { settings.extraSources.first { $0.id == id } ?? APISource(id: id) },
+            set: { updated in
+                if let index = settings.extraSources.firstIndex(where: { $0.id == id }) {
+                    settings.extraSources[index] = updated
+                }
+            }
+        )
     }
 
     private func applyPreset(_ preset: APIProvider) {
@@ -361,6 +392,7 @@ private struct ModelWhitelistField: View {
     let apiKey: String
     let baseURL: String
     var onFetched: ([String]) -> Void = { _ in }
+    var emptyHint = "Leave empty to always use the Model field above. When enabled, each request uses the fastest whitelisted model based on learned response times; failures fall through to the next fastest."
 
     @State private var availableModels: [String] = []
     @State private var isFetching = false
@@ -409,7 +441,7 @@ private struct ModelWhitelistField: View {
                     .font(.footnote)
                     .foregroundStyle(.red)
             } else if selection.isEmpty {
-                Text("Leave empty to always use the Model field above. When enabled, each request uses the fastest whitelisted model based on learned response times; failures fall through to the next fastest.")
+                Text(emptyHint)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else {
@@ -444,6 +476,51 @@ private struct ModelWhitelistField: View {
                 }
             }
         }
+    }
+}
+
+/// Editor for one extra API key: label, provider preset, key, base URL and
+/// its own model whitelist.
+private struct ExtraSourceEditor: View {
+    @Binding var source: APISource
+    let onRemove: () -> Void
+    let onFetched: ([String]) -> Void
+
+    /// Presets offered for extra keys (Ollama is local-only, left out).
+    private static let presets: [APIProvider] = [.anthropic, .gemini, .mistral, .openAI, .deepSeek, .openRouter]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                TextField("Name (e.g. Claude)", text: $source.name)
+                Button("Remove", role: .destructive, action: onRemove)
+                    .controlSize(.small)
+            }
+            HStack(spacing: 6) {
+                ForEach(Self.presets) { preset in
+                    Button(preset.displayName) {
+                        source.baseURL = preset.baseURL
+                        if source.name.trimmingCharacters(in: .whitespaces).isEmpty {
+                            source.name = preset.displayName
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+            }
+            SecureField("API Key", text: $source.apiKey)
+                .textContentType(.password)
+            TextField("API Base URL", text: $source.baseURL)
+            ModelWhitelistField(
+                selection: $source.whitelistedModels,
+                apiKey: source.apiKey,
+                baseURL: source.baseURL,
+                onFetched: onFetched,
+                emptyHint: "Fetch models and tick the ones you accept. Nothing is used from this key until at least one model is ticked."
+            )
+            .id("extra-whitelist-\(source.id)-\(source.baseURL)")
+        }
+        .padding(.vertical, 4)
     }
 }
 
@@ -533,7 +610,8 @@ final class SettingsWindowController: NSWindowController {
     /// Called with the provider's freshly fetched model list so samples for
     /// models the provider no longer serves can be purged (set by
     /// AppDelegate).
-    var purgeUnknownModels: (([String]) -> Void)?
+    /// The source id is nil for the main API key.
+    var purgeUnknownModels: ((UUID?, [String]) -> Void)?
     /// Which model answered last and which failed (set by AppDelegate).
     var modelStatusLog: ModelStatusLog?
 

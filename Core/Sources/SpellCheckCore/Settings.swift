@@ -85,6 +85,13 @@ public struct Settings: Codable, Equatable, Sendable {
     /// fastest. The user chooses quality/cost here; the app chooses speed.
     public var whitelistedModels: [String]
     public var baseURL: String
+    /// Additional API keys (Claude, Gemini, another Mistral key, …). The
+    /// fields above stay the MAIN source exactly as before — they are never
+    /// moved or rewritten, so an older app version reading this file still
+    /// finds its key, base URL and models. Every additional source adds its
+    /// whitelisted models to the same pool; each request is served by the
+    /// fastest model in the pool (see `ModelPool`).
+    public var extraSources: [APISource]
     /// Common instruction included in every request, before the selected
     /// prompt's instruction. Editable in Settings; persisted like the rest.
     public var sharedPrompt: String
@@ -109,6 +116,7 @@ public struct Settings: Codable, Equatable, Sendable {
         backupModel: String = "",
         whitelistedModels: [String] = [],
         baseURL: String = APIProvider.mistral.baseURL,
+        extraSources: [APISource] = [],
         sharedPrompt: String = Settings.defaultSharedPrompt,
         prompts: [Prompt] = [],
         launchAtLogin: Bool = false,
@@ -122,6 +130,7 @@ public struct Settings: Codable, Equatable, Sendable {
         self.backupModel = backupModel
         self.whitelistedModels = whitelistedModels
         self.baseURL = baseURL
+        self.extraSources = extraSources
         self.sharedPrompt = sharedPrompt
         self.prompts = prompts
         self.launchAtLogin = launchAtLogin
@@ -138,6 +147,10 @@ public struct Settings: Codable, Equatable, Sendable {
         backupModel = try c.decodeIfPresent(String.self, forKey: .backupModel) ?? ""
         whitelistedModels = try c.decodeIfPresent([String].self, forKey: .whitelistedModels) ?? []
         baseURL = try c.decodeIfPresent(String.self, forKey: .baseURL) ?? APIProvider.mistral.baseURL
+        // Lossy: a malformed extra source is dropped instead of failing (and
+        // resetting) the whole settings file.
+        extraSources = ((try? c.decodeIfPresent([LossyAPISource].self, forKey: .extraSources)) ?? nil)?
+            .compactMap(\.value) ?? []
         // Settings files from versions before the shared prompt existed get
         // the editable default once; later user edits always win.
         sharedPrompt = try c.decodeIfPresent(String.self, forKey: .sharedPrompt) ?? Settings.defaultSharedPrompt
@@ -160,7 +173,7 @@ public struct Settings: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case hotKey, apiKey, model, backupModel, whitelistedModels, baseURL, sharedPrompt, prompts
+        case hotKey, apiKey, model, backupModel, whitelistedModels, baseURL, extraSources, sharedPrompt, prompts
         case launchAtLogin, menuBarIconStyle, didSeedDefaultPrompts, importedDefaultPromptsVersion
     }
 
@@ -216,6 +229,68 @@ public struct Settings: Codable, Equatable, Sendable {
             next.importedDefaultPromptsVersion = Settings.defaultPromptsVersion
         }
         return next
+    }
+}
+
+/// One additional API source: its own key, base URL and model whitelist.
+/// The provider is recognised from the base URL (Claude's
+/// `api.anthropic.com` uses Anthropic's own Messages API; everything else —
+/// Gemini, Mistral, OpenAI, … — is OpenAI-compatible), so there is no
+/// separate "kind" setting that could disagree with the URL.
+public struct APISource: Codable, Equatable, Hashable, Sendable, Identifiable {
+    /// Stable identity. Response times are stored under this id (never the
+    /// host), so two keys for the same provider never collide and renaming a
+    /// source keeps its learned history.
+    public var id: UUID
+    /// Free label shown in Settings and the statistics ("Claude", "Gemini
+    /// work key", …).
+    public var name: String
+    public var apiKey: String
+    public var baseURL: String
+    public var whitelistedModels: [String]
+
+    public init(
+        id: UUID = UUID(),
+        name: String = "",
+        apiKey: String = "",
+        baseURL: String = "",
+        whitelistedModels: [String] = []
+    ) {
+        self.id = id
+        self.name = name
+        self.apiKey = apiKey
+        self.baseURL = baseURL
+        self.whitelistedModels = whitelistedModels
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        apiKey = try c.decodeIfPresent(String.self, forKey: .apiKey) ?? ""
+        baseURL = try c.decodeIfPresent(String.self, forKey: .baseURL) ?? ""
+        whitelistedModels = try c.decodeIfPresent([String].self, forKey: .whitelistedModels) ?? []
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, apiKey, baseURL, whitelistedModels
+    }
+
+    /// Name for display: the user's label, else the matching preset's name,
+    /// else the host.
+    public var displayName: String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { return trimmed }
+        if let provider = APIProvider.matching(baseURL: baseURL) { return provider.displayName }
+        let host = URL(string: baseURL.trimmingCharacters(in: .whitespacesAndNewlines))?.host
+        return host ?? "API source"
+    }
+}
+
+private struct LossyAPISource: Decodable {
+    let value: APISource?
+    init(from decoder: Decoder) throws {
+        self.value = try? APISource(from: decoder)
     }
 }
 
@@ -360,6 +435,8 @@ public enum APIProvider: String, CaseIterable, Sendable, Identifiable {
     case deepSeek
     case openRouter
     case ollama
+    case anthropic
+    case gemini
 
     public var id: String { rawValue }
 
@@ -370,6 +447,8 @@ public enum APIProvider: String, CaseIterable, Sendable, Identifiable {
         case .deepSeek: return "DeepSeek"
         case .openRouter: return "OpenRouter"
         case .ollama: return "Ollama (local)"
+        case .anthropic: return "Claude"
+        case .gemini: return "Gemini"
         }
     }
 
@@ -380,6 +459,10 @@ public enum APIProvider: String, CaseIterable, Sendable, Identifiable {
         case .deepSeek: return "https://api.deepseek.com/v1"
         case .openRouter: return "https://openrouter.ai/api/v1"
         case .ollama: return "http://localhost:11434/v1"
+        // Native Anthropic Messages API (not an OpenAI-compatible shim).
+        case .anthropic: return "https://api.anthropic.com/v1"
+        // Google's official OpenAI-compatible endpoint for the Gemini API.
+        case .gemini: return "https://generativelanguage.googleapis.com/v1beta/openai"
         }
     }
 
@@ -390,6 +473,8 @@ public enum APIProvider: String, CaseIterable, Sendable, Identifiable {
         case .deepSeek: return "deepseek-chat"
         case .openRouter: return "mistralai/mistral-small-latest"
         case .ollama: return "llama3.2"
+        case .anthropic: return "claude-haiku-5-5"
+        case .gemini: return "gemini-flash-latest"
         }
     }
 

@@ -7,11 +7,26 @@ public enum ResponseTimeList {
         public let model: String
         /// Nil until the model has answered at least one request.
         public let statistics: ResponseTimeEstimator.ModelStatistics?
+        /// Label shown to the user (e.g. "claude-haiku-5-5 · Claude");
+        /// nil shows the raw `model` key.
+        public let displayName: String?
         public var id: String { model }
+        /// What the UI shows for this row.
+        public var title: String { displayName ?? model }
 
-        public init(model: String, statistics: ResponseTimeEstimator.ModelStatistics? = nil) {
+        public init(
+            model: String,
+            statistics: ResponseTimeEstimator.ModelStatistics? = nil,
+            displayName: String? = nil
+        ) {
             self.model = model
             self.statistics = statistics
+            self.displayName = displayName
+        }
+
+        /// The same row with a display label.
+        public func labeled(_ displayName: String) -> Row {
+            Row(model: model, statistics: statistics, displayName: displayName)
         }
     }
 

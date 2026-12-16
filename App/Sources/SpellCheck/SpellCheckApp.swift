@@ -122,8 +122,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.responseTimeEstimator?.statistics() ?? []
         }
         settingsController.modelStatusLog = modelStatusLog
-        settingsController.purgeUnknownModels = { [weak self] models in
-            self?.responseTimeEstimator?.purgeModels(notIn: models)
+        settingsController.purgeUnknownModels = { [weak self] sourceID, models in
+            // Scoped per API source: fetching one provider's model list only
+            // purges THAT source's outdated samples, never another's.
+            if let sourceID {
+                self?.responseTimeEstimator?.purgeModels(
+                    notIn: models.map { ModelPool.key(sourceID: sourceID, model: $0) },
+                    scope: { ModelPool.belongs($0, to: sourceID) }
+                )
+            } else {
+                self?.responseTimeEstimator?.purgeModels(notIn: models, scope: ModelPool.isMainSourceKey)
+            }
         }
         settingsController.configureSave { [weak self] newSettings in
             guard let self else { return }
@@ -189,10 +198,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             registerHotKey()
         }
         statusBarController?.apply(newSettings)
-        if old.apiKey != newSettings.apiKey || old.baseURL != newSettings.baseURL {
+        if old.apiKey != newSettings.apiKey || old.baseURL != newSettings.baseURL
+            || old.extraSources != newSettings.extraSources {
             modelStatusLog.reset()
         }
         if old.apiKey != newSettings.apiKey
+            || old.extraSources != newSettings.extraSources
             || old.model != newSettings.model
             || old.backupModel != newSettings.backupModel
             || old.whitelistedModels != newSettings.whitelistedModels
@@ -228,13 +239,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The Response Times rows (whitelist try-order) for the two-finger-click
     /// stats popover (issue #36).
     func statsRows() -> [ResponseTimeList.Row] {
-        let whitelist = settings.whitelistedModels
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        return ResponseTimeList.rows(
-            whitelist: whitelist,
-            statistics: responseTimeEstimator?.statistics() ?? []
-        )
+        Self.responseTimeRows(settings: settings, statistics: responseTimeEstimator?.statistics() ?? [])
+    }
+
+    /// Response Times rows for Settings and the stats popover. With only the
+    /// main API key this is exactly the old list (its whitelist, bare model
+    /// names). With extra API keys, the whole pool is listed and rows from
+    /// extra keys are labeled "model · Source".
+    static func responseTimeRows(
+        settings: AppSettings,
+        statistics: [ResponseTimeEstimator.ModelStatistics]
+    ) -> [ResponseTimeList.Row] {
+        let whitelist: [String]
+        if ModelPool.hasExtraModels(settings) {
+            whitelist = ModelPool.entries(for: settings).map(\.key)
+        } else {
+            whitelist = settings.whitelistedModels
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+        }
+        return ResponseTimeList.rows(whitelist: whitelist, statistics: statistics).map { row in
+            ModelPool.isMainSourceKey(row.model)
+                ? row
+                : row.labeled(ModelPool.displayName(for: row.model, settings: settings))
+        }
     }
 
     /// The model that answered the most recent successful request
@@ -244,6 +272,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func makeBackend(from settings: AppSettings) -> any CorrectionBackend {
+        // Extra API keys (Claude, Gemini, …): serve from the combined pool.
+        // Without them, the code below runs exactly as in the single-key app.
+        if ModelPool.hasExtraModels(settings) {
+            return makePoolBackend(from: settings)
+        }
         let apiKey = settings.apiKey
         let baseURL = settings.baseURL
         // A model whitelist takes precedence: the user approves which models
@@ -286,6 +319,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) { model in
             OpenAICompatibleBackend(apiKey: apiKey, model: model, baseURL: baseURL)
         }
+    }
+
+    /// One ranked pool over every API key: the main source's models (bare
+    /// keys, so their learned times carry over) plus each extra source's
+    /// whitelisted models ("source:<id>/<model>" keys). Same ranking,
+    /// exploration and fall-through as the single-key whitelist.
+    private func makePoolBackend(from settings: AppSettings) -> any CorrectionBackend {
+        let entries = ModelPool.entries(for: settings)
+        let keys = entries.map(\.key)
+        // Keys are unique (ModelPool drops duplicates); still never trap.
+        let entryByKey = Dictionary(entries.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+        let estimator = responseTimeEstimator
+        let statusLog = modelStatusLog
+        return RankedModelBackend(
+            models: keys,
+            makeBackend: { key in
+                guard let entry = entryByKey[key] else {
+                    // Unreachable (keys come from entries); an unready backend
+                    // just fails over to the next model instead of crashing.
+                    return OpenAICompatibleBackend(apiKey: "", model: key, baseURL: "")
+                }
+                return SourceBackend.make(apiKey: entry.apiKey, model: entry.model, baseURL: entry.baseURL)
+            },
+            estimatedSeconds: { key in
+                estimator?.ownEstimate(model: key, inputLength: 1000)
+            },
+            onAttempt: { key, failure in
+                statusLog.record(model: key, failure: failure)
+            },
+            exploreChance: {
+                estimator?.explorationChance(models: keys) ?? 0
+            }
+        )
     }
 
     // MARK: Hot key

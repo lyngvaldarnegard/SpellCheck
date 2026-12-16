@@ -113,3 +113,24 @@ struct LiveSettingsTests {
         #expect(delegate.engine?.modelKey == "model-b")
     }
 }
+
+@MainActor
+struct MultiSourceRowsTests {
+
+    /// With only the main (EU Mistral) key, the Response Times list is
+    /// exactly what the single-key app showed.
+    @Test func singleKeyRowsAreUnchanged() {
+        let settings = Settings(apiKey: "m", whitelistedModels: ["mistral-small-latest"], baseURL: "https://api.eu.mistral.ai/v1")
+        let rows = AppDelegate.responseTimeRows(settings: settings, statistics: [])
+        #expect(rows.map(\.model) == ["mistral-small-latest"])
+        #expect(rows.map(\.title) == ["mistral-small-latest"])
+    }
+
+    @Test func extraKeyRowsAreLabeledWithTheirSource() {
+        var settings = Settings(apiKey: "m", whitelistedModels: ["mistral-small-latest"], baseURL: "https://api.eu.mistral.ai/v1")
+        settings.extraSources = [APISource(name: "Claude", apiKey: "c", baseURL: APIProvider.anthropic.baseURL,
+                                           whitelistedModels: ["claude-haiku-5-5"])]
+        let rows = AppDelegate.responseTimeRows(settings: settings, statistics: [])
+        #expect(rows.map(\.title) == ["mistral-small-latest", "claude-haiku-5-5 · Claude"])
+    }
+}

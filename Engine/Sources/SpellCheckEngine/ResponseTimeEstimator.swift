@@ -225,12 +225,15 @@ public final class ResponseTimeEstimator: @unchecked Sendable {
 
     /// Drops all samples for models NOT in `kept` (the provider's current
     /// model list), so outdated models are neither estimated from nor shown.
-    public func purgeModels(notIn kept: [String]) {
+    /// `scope` limits the purge to one API source's keys: keys outside the
+    /// scope are always kept, so fetching one provider's model list never
+    /// deletes another provider's learned times.
+    public func purgeModels(notIn kept: [String], scope: (String) -> Bool = { _ in true }) {
         lock.lock()
         defer { lock.unlock() }
         let keep = Set(kept)
         let before = store.models.count
-        store.models = store.models.filter { keep.contains($0.key) }
+        store.models = store.models.filter { !scope($0.key) || keep.contains($0.key) }
         if store.models.count != before {
             persist()
         }

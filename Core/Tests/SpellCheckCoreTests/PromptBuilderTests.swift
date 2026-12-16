@@ -205,6 +205,12 @@ struct APIProviderTests {
                 #expect(provider.defaultModel.contains("/"))
             case .ollama:
                 #expect(provider.baseURL == "http://localhost:11434/v1")
+            case .anthropic:
+                #expect(provider.baseURL == "https://api.anthropic.com/v1")
+                #expect(provider.defaultModel.hasPrefix("claude"))
+            case .gemini:
+                #expect(provider.baseURL == "https://generativelanguage.googleapis.com/v1beta/openai")
+                #expect(provider.defaultModel.hasPrefix("gemini"))
             }
         }
     }

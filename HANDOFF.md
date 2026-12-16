@@ -57,6 +57,27 @@ original app, verifies the write) → status event (+ alert on failure).
 
 ## 3. Current state
 
+- **Multiple API keys, second attempt (16.12.2026 — draft PR, NOT released,
+  NOT verified on a Mac)**: "More API keys" section in Settings (Claude,
+  Gemini, another Mistral key, any OpenAI-compatible URL). All ticked models
+  from all keys join ONE pool served by the existing `RankedModelBackend`
+  (fastest first, exploration, fall-through). Rules that avoid the v1.1.16–18
+  failure (see the rollback note at the bottom):
+  1. The main key's fields (`apiKey`, `baseURL` = EU Mistral, `model`,
+     `backupModel`, `whitelistedModels`) are NEVER moved or rewritten; extra
+     keys live in a NEW optional `extraSources` array. Older builds ignore it,
+     so a rollback keeps the key and the EU URL.
+  2. Main-key response-time keys stay bare model ids (no key migration).
+     Extra keys use `source:<UUID>/<model>` — by stable id, never by host, so
+     two keys for one provider cannot collide (the v1.1.16 crash).
+  3. With no extra key that has a ticked model, `makeBackend` runs the exact
+     single-key code path.
+  4. Protocol is detected from the URL: `api.anthropic.com` → native
+     `AnthropicBackend` (Messages API, `x-api-key`); everything else
+     (incl. Gemini's official OpenAI endpoint) → `OpenAICompatibleBackend`.
+  5. Purging on "Fetch models" is scoped per key.
+  6. Ship it ALONE in its own release (no popover/widget/pricing work bundled).
+
 - **Stats popover label clipping (11.12.2026 — PR #47, NOT verified)**: in the
   two-finger-click statistics popover (issue #36) the Q1/median/Q3 labels at
   the right end of the axis were drawn with their left edge on the value's
