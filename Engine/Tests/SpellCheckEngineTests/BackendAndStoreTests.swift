@@ -35,14 +35,14 @@ struct SettingsStoreTests {
 
         try await store.update { current in
             var next = current
-            next.apiKey = "sk-test"
+            next.apiSources[0].apiKey = "sk-test"
             next.prompts = [Prompt(name: "Pirate", prompt: "Rewrite as a pirate")]
             return next
         }
 
         let reloaded = try SettingsStore(directory: dir)
         let settings = await reloaded.load()
-        #expect(settings.apiKey == "sk-test")
+        #expect(settings.apiSources.first?.apiKey == "sk-test")
         #expect(settings.prompts.count == 1)
         #expect(settings.prompts.first?.name == "Pirate")
     }
@@ -63,7 +63,7 @@ struct SettingsStoreTests {
         await #expect(throws: Error.self) {
             try await store.update { _ in
                 var next = Settings.default
-                next.apiKey = "x"
+                next.apiSources[0].apiKey = "x"
                 return next
             }
             // second update with a deleted directory must fail, not silently pass
@@ -83,9 +83,8 @@ struct SettingsStoreTests {
         defer { try? FileManager.default.removeItem(at: dir) }
 
         var old = Settings.default
-        old.apiKey = "sk-keep-me"
-        old.model = "mistral-small-latest"
-        old.baseURL = "https://api.mistral.ai/v1"
+        old.apiSources = [APISource(apiKey: "sk-keep-me", baseURL: "https://api.eu.mistral.ai/v1",
+                                    whitelistedModels: ["mistral-small-latest"])]
         old.launchAtLogin = true
         old.menuBarIconStyle = "omega"
         old.didSeedDefaultPrompts = true
@@ -107,9 +106,8 @@ struct SettingsStoreTests {
         // Simulate a full restart: a brand-new store on the same file.
         let reopened = try SettingsStore(directory: dir)
         let final = await reopened.load()
-        #expect(final.apiKey == "sk-keep-me")
-        #expect(final.model == "mistral-small-latest")
-        #expect(final.baseURL == "https://api.mistral.ai/v1")
+        #expect(final.apiSources == old.apiSources)
+        #expect(final.apiSources.first?.baseURL == "https://api.eu.mistral.ai/v1")
         #expect(final.launchAtLogin == true)
         #expect(final.menuBarIconStyle == "omega")
         // The app update imports defaults with missing titles AFTER the
@@ -130,7 +128,7 @@ struct SettingsStoreTests {
         defer { try? FileManager.default.removeItem(at: dir) }
 
         var settings = Settings.default
-        settings.apiKey = "sk-keep-me"
+        settings.apiSources[0].apiKey = "sk-keep-me"
         settings.didSeedDefaultPrompts = true
         settings.importedDefaultPromptsVersion = Settings.defaultPromptsVersion
         settings.prompts = []
@@ -141,7 +139,7 @@ struct SettingsStoreTests {
         let reopened = try SettingsStore(directory: dir)
         let final = await reopened.load()
         #expect(final.prompts.isEmpty)
-        #expect(final.apiKey == "sk-keep-me")
+        #expect(final.apiSources.first?.apiKey == "sk-keep-me")
     }
 
     /// The user's chosen prompt order must survive a restart (a brand-new

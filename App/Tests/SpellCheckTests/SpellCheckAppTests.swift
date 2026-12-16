@@ -103,34 +103,42 @@ struct LiveSettingsTests {
         delegate.settingsStore = try SettingsStore(directory: directory)
 
         var changed = delegate.settings
-        changed.whitelistedModels = ["model-a"]
+        let id = changed.apiSources[0].id
+        changed.apiSources[0].whitelistedModels = ["model-a"]
         try await delegate.saveSettings(changed)
         let first = try #require(delegate.engine)
-        #expect(first.modelKey == "model-a")
+        #expect(first.modelKey == ModelPool.key(sourceID: id, model: "model-a"))
 
-        changed.whitelistedModels = ["model-b"]
+        changed.apiSources[0].whitelistedModels = ["model-b"]
         try await delegate.saveSettings(changed)
-        #expect(delegate.engine?.modelKey == "model-b")
+        #expect(delegate.engine?.modelKey == ModelPool.key(sourceID: id, model: "model-b"))
     }
 }
 
 @MainActor
 struct MultiSourceRowsTests {
 
-    /// With only the main (EU Mistral) key, the Response Times list is
-    /// exactly what the single-key app showed.
-    @Test func singleKeyRowsAreUnchanged() {
-        let settings = Settings(apiKey: "m", whitelistedModels: ["mistral-small-latest"], baseURL: "https://api.eu.mistral.ai/v1")
+    @Test func singleKeyRowsShowPlainModelNames() {
+        var settings = Settings.default
+        settings.apiSources = [APISource(name: "Mistral EU", apiKey: "m", baseURL: "https://api.eu.mistral.ai/v1",
+                                         whitelistedModels: ["mistral-small-latest"])]
         let rows = AppDelegate.responseTimeRows(settings: settings, statistics: [])
-        #expect(rows.map(\.model) == ["mistral-small-latest"])
         #expect(rows.map(\.title) == ["mistral-small-latest"])
     }
 
-    @Test func extraKeyRowsAreLabeledWithTheirSource() {
-        var settings = Settings(apiKey: "m", whitelistedModels: ["mistral-small-latest"], baseURL: "https://api.eu.mistral.ai/v1")
-        settings.extraSources = [APISource(name: "Claude", apiKey: "c", baseURL: APIProvider.anthropic.baseURL,
-                                           whitelistedModels: ["claude-haiku-5-5"])]
+    @Test func multiKeyRowsAreLabeledWithTheirKey() {
+        var settings = Settings.default
+        settings.apiSources = [
+            APISource(name: "Mistral EU", apiKey: "m", baseURL: "https://api.eu.mistral.ai/v1", whitelistedModels: ["mistral-small-latest"]),
+            APISource(name: "Claude", apiKey: "c", baseURL: APIProvider.anthropic.baseURL, whitelistedModels: ["claude-haiku-5-5"]),
+        ]
         let rows = AppDelegate.responseTimeRows(settings: settings, statistics: [])
-        #expect(rows.map(\.title) == ["mistral-small-latest", "claude-haiku-5-5 · Claude"])
+        #expect(rows.map(\.title) == ["mistral-small-latest · Mistral EU", "claude-haiku-5-5 · Claude"])
+    }
+
+    @Test func emptyPoolShowsNoRows() {
+        var settings = Settings.default
+        settings.apiSources = []
+        #expect(AppDelegate.responseTimeRows(settings: settings, statistics: []).isEmpty)
     }
 }

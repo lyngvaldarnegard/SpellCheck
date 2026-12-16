@@ -103,6 +103,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             try? await settingsStore.update { _ in migrated }
         }
         settings = migrated
+        // Single-key settings were migrated into the first API key: carry
+        // its learned response times over (copied, never moved — an older
+        // version still finds its own data after a rollback).
+        if settings.apiSources.contains(where: { $0.id == APISource.migratedSourceID }) {
+            responseTimeEstimator?.copyBareModelSamples(toSourceID: APISource.migratedSourceID)
+        }
 
         let controller = StatusBarController(settings: settings)
         statusBarController = controller
@@ -123,16 +129,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         settingsController.modelStatusLog = modelStatusLog
         settingsController.purgeUnknownModels = { [weak self] sourceID, models in
-            // Scoped per API source: fetching one provider's model list only
-            // purges THAT source's outdated samples, never another's.
-            if let sourceID {
-                self?.responseTimeEstimator?.purgeModels(
-                    notIn: models.map { ModelPool.key(sourceID: sourceID, model: $0) },
-                    scope: { ModelPool.belongs($0, to: sourceID) }
-                )
-            } else {
-                self?.responseTimeEstimator?.purgeModels(notIn: models, scope: ModelPool.isMainSourceKey)
-            }
+            // Scoped per API key: fetching one provider's model list only
+            // purges THAT key's outdated samples, never another's.
+            self?.responseTimeEstimator?.purgeModels(
+                notIn: models.map { ModelPool.key(sourceID: sourceID, model: $0) },
+                scope: { ModelPool.belongs($0, to: sourceID) }
+            )
         }
         settingsController.configureSave { [weak self] newSettings in
             guard let self else { return }
@@ -198,16 +200,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             registerHotKey()
         }
         statusBarController?.apply(newSettings)
-        if old.apiKey != newSettings.apiKey || old.baseURL != newSettings.baseURL
-            || old.extraSources != newSettings.extraSources {
+        if old.apiSources.map({ [$0.apiKey, $0.baseURL] }) != newSettings.apiSources.map({ [$0.apiKey, $0.baseURL] }) {
             modelStatusLog.reset()
         }
-        if old.apiKey != newSettings.apiKey
-            || old.extraSources != newSettings.extraSources
-            || old.model != newSettings.model
-            || old.backupModel != newSettings.backupModel
-            || old.whitelistedModels != newSettings.whitelistedModels
-            || old.baseURL != newSettings.baseURL
+        if old.apiSources != newSettings.apiSources
             || old.sharedPrompt != newSettings.sharedPrompt {
             engine = CorrectionEngine(
                 backend: makeBackend(from: newSettings),
@@ -242,89 +238,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Self.responseTimeRows(settings: settings, statistics: responseTimeEstimator?.statistics() ?? [])
     }
 
-    /// Response Times rows for Settings and the stats popover. With only the
-    /// main API key this is exactly the old list (its whitelist, bare model
-    /// names). With extra API keys, the whole pool is listed and rows from
-    /// extra keys are labeled "model · Source".
+    /// Response Times rows for Settings and the stats popover: every model
+    /// in the pool, in try order. With models from more than one API key,
+    /// each row is labeled "model · Key name".
     static func responseTimeRows(
         settings: AppSettings,
         statistics: [ResponseTimeEstimator.ModelStatistics]
     ) -> [ResponseTimeList.Row] {
-        let whitelist: [String]
-        if ModelPool.hasExtraModels(settings) {
-            whitelist = ModelPool.entries(for: settings).map(\.key)
-        } else {
-            whitelist = settings.whitelistedModels
-                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                .filter { !$0.isEmpty }
+        let keys = ModelPool.entries(for: settings).map(\.key)
+        // An empty pool would make ResponseTimeList list every recorded key
+        // (including bare keys from single-key versions); show nothing.
+        guard !keys.isEmpty else { return [] }
+        return ResponseTimeList.rows(whitelist: keys, statistics: statistics).map { row in
+            row.labeled(ModelPool.displayName(for: row.model, settings: settings))
         }
-        return ResponseTimeList.rows(whitelist: whitelist, statistics: statistics).map { row in
-            ModelPool.isMainSourceKey(row.model)
-                ? row
-                : row.labeled(ModelPool.displayName(for: row.model, settings: settings))
-        }
-    }
-
-    /// The model that answered the most recent successful request
-    /// (session-only), pinned to the bottom row of the stats popover.
-    func lastAnsweringModel() -> String? {
-        modelStatusLog.lastAnsweringModel
     }
 
     private func makeBackend(from settings: AppSettings) -> any CorrectionBackend {
-        // Extra API keys (Claude, Gemini, …): serve from the combined pool.
-        // Without them, the code below runs exactly as in the single-key app.
-        if ModelPool.hasExtraModels(settings) {
-            return makePoolBackend(from: settings)
-        }
-        let apiKey = settings.apiKey
-        let baseURL = settings.baseURL
-        // A model whitelist takes precedence: the user approves which models
-        // are acceptable (quality/cost), and the app automatically serves
-        // each request from the fastest one, falling through the ranked list
-        // on retryable failures.
-        let trimmedWhitelist = settings.whitelistedModels
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        if !trimmedWhitelist.isEmpty {
-            // Capture the thread-safe estimator directly (it is an
-            // @unchecked Sendable class with an internal lock), never the
-            // main-actor-isolated self.
-            let estimator = responseTimeEstimator
-            let statusLog = modelStatusLog
-            return RankedModelBackend(
-                models: trimmedWhitelist,
-                makeBackend: { model in
-                    OpenAICompatibleBackend(apiKey: apiKey, model: model, baseURL: baseURL)
-                },
-                estimatedSeconds: { model in
-                    // nil = the model has no samples of its own yet ->
-                    // ranked first and tried once, so it earns a real number.
-                    estimator?.ownEstimate(model: model, inputLength: 1000)
-                },
-                onAttempt: { model, failure in
-                    statusLog.record(model: model, failure: failure)
-                },
-                // Exploration: with chance 1 - progress (progress = total
-                // samples / (whitelist size x 100)), serve a uniformly random
-                // whitelisted model so every model keeps earning samples.
-                exploreChance: {
-                    estimator?.explorationChance(models: trimmedWhitelist) ?? 0
-                }
-            )
-        }
-        return FallbackBackend(
-            primary: OpenAICompatibleBackend(apiKey: apiKey, model: settings.model, baseURL: baseURL),
-            backupModel: settings.backupModel
-        ) { model in
-            OpenAICompatibleBackend(apiKey: apiKey, model: model, baseURL: baseURL)
-        }
+        makePoolBackend(from: settings)
     }
 
-    /// One ranked pool over every API key: the main source's models (bare
-    /// keys, so their learned times carry over) plus each extra source's
-    /// whitelisted models ("source:<id>/<model>" keys). Same ranking,
-    /// exploration and fall-through as the single-key whitelist.
+    /// One ranked pool over every API key's whitelisted models
+    /// ("source:<id>/<model>" keys): the fastest serves, untimed models are
+    /// tried first, exploration keeps sampling, failures fall through.
     private func makePoolBackend(from settings: AppSettings) -> any CorrectionBackend {
         let entries = ModelPool.entries(for: settings)
         let keys = entries.map(\.key)
@@ -481,7 +417,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Circular progress ring near the cursor: fills over the
             // learned response-time estimate for this model + text length.
             workingIndicator?.show(estimatedSeconds: responseTimeEstimator?
-                .estimate(model: engine?.modelKey ?? settings.model, inputLength: lastRunInputLength))
+                .estimate(model: engine?.modelKey ?? "", inputLength: lastRunInputLength))
         case .succeeded, .failed, .replaceFailed:
             workingIndicator?.hide()
             // Terminal: restore our own windows' level now that the

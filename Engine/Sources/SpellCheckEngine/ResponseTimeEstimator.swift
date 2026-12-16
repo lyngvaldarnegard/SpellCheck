@@ -1,4 +1,5 @@
 import Foundation
+import SpellCheckCore
 
 /// Learns how long the AI takes to answer and produces estimates for the
 /// circular progress indicator.
@@ -221,6 +222,31 @@ public final class ResponseTimeEstimator: @unchecked Sendable {
         let capacity = models.count * Self.maxSamplesPerModel
         let progress = Double(min(total, capacity)) / Double(capacity)
         return max(0, 1 - progress)
+    }
+
+    /// One-time carry-over when single-key settings are migrated to the
+    /// multi-key list: samples recorded under bare model ids are COPIED to
+    /// the migrated key's pool keys ("source:<id>/<model>"), so learned times
+    /// apply immediately. The bare entries are left in place on purpose, so
+    /// an older app version (after a rollback) still finds its own data.
+    /// Runs only while that key has no pool-key samples yet. Persists when anything changed.
+    public func copyBareModelSamples(toSourceID sourceID: UUID) {
+        lock.lock()
+        defer { lock.unlock() }
+        // Only once: as soon as this key has pool-key samples of its own,
+        // the carry-over has happened (or is no longer wanted).
+        guard !store.models.keys.contains(where: { ModelPool.belongs($0, to: sourceID) }) else { return }
+        var changed = false
+        for (key, samples) in store.models where !key.hasPrefix(ModelPool.keyPrefix) {
+            let target = ModelPool.key(sourceID: sourceID, model: key)
+            if store.models[target] == nil {
+                store.models[target] = samples
+                changed = true
+            }
+        }
+        if changed {
+            persist()
+        }
     }
 
     /// Drops all samples for models NOT in `kept` (the provider's current

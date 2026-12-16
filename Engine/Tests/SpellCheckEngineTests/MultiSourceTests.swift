@@ -75,23 +75,37 @@ struct MultiSourceTests {
 
     /// Fetching one provider's model list must never delete another
     /// provider's learned response times.
-    @Test func scopedPurgeOnlyTouchesItsOwnSource() {
+    @Test func scopedPurgeOnlyTouchesItsOwnKey() {
+        let eu = UUID()
         let claude = UUID()
         let estimator = ResponseTimeEstimator(fileURL: nil)
+        let euKey = ModelPool.key(sourceID: eu, model: "mistral-small-latest")
+        let euOld = ModelPool.key(sourceID: eu, model: "mistral-retired")
         let claudeKey = ModelPool.key(sourceID: claude, model: "claude-haiku-5-5")
-        let oldClaudeKey = ModelPool.key(sourceID: claude, model: "claude-old")
+        for key in [euKey, euOld, claudeKey] {
+            estimator.record(model: key, inputLength: 1000, seconds: 2)
+        }
+        estimator.purgeModels(notIn: [euKey], scope: { ModelPool.belongs($0, to: eu) })
+        #expect(Set(estimator.statistics().map(\.model)) == [euKey, claudeKey])
+    }
+
+    /// Migration copies the single-key history to the first API key and
+    /// leaves the old entries for a possible rollback; it runs only once.
+    @Test func bareSamplesAreCopiedOnceToTheMigratedKey() {
+        let estimator = ResponseTimeEstimator(fileURL: nil)
         estimator.record(model: "mistral-small-latest", inputLength: 1000, seconds: 2)
-        estimator.record(model: "mistral-retired", inputLength: 1000, seconds: 2)
-        estimator.record(model: claudeKey, inputLength: 1000, seconds: 3)
-        estimator.record(model: oldClaudeKey, inputLength: 1000, seconds: 3)
+        let id = APISource.migratedSourceID
+        let migratedKey = ModelPool.key(sourceID: id, model: "mistral-small-latest")
+        estimator.copyBareModelSamples(toSourceID: id)
+        #expect(Set(estimator.statistics().map(\.model)) == ["mistral-small-latest", migratedKey])
+        #expect(estimator.ownEstimate(model: migratedKey, inputLength: 1000) != nil)
 
-        // Main-source fetch: drops only the retired Mistral model.
-        estimator.purgeModels(notIn: ["mistral-small-latest"], scope: ModelPool.isMainSourceKey)
-        #expect(Set(estimator.statistics().map(\.model)) == ["mistral-small-latest", claudeKey, oldClaudeKey])
-
-        // Claude fetch: drops only the retired Claude model.
-        estimator.purgeModels(notIn: [claudeKey], scope: { ModelPool.belongs($0, to: claude) })
-        #expect(Set(estimator.statistics().map(\.model)) == ["mistral-small-latest", claudeKey])
+        // Later: the user purges the migrated model; a relaunch must not
+        // bring it back from the bare entry.
+        estimator.record(model: ModelPool.key(sourceID: id, model: "mistral-medium-latest"), inputLength: 1000, seconds: 3)
+        estimator.purgeModels(notIn: [ModelPool.key(sourceID: id, model: "mistral-medium-latest")], scope: { ModelPool.belongs($0, to: id) })
+        estimator.copyBareModelSamples(toSourceID: id)
+        #expect(estimator.ownEstimate(model: migratedKey, inputLength: 1000) == nil)
     }
 
     @Test func rowsCarryDisplayLabels() {

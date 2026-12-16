@@ -2,107 +2,126 @@ import Foundation
 import Testing
 @testable import SpellCheckCore
 
-struct ModelPoolTests {
+struct APIKeyMigrationTests {
 
-    private let claudeID = UUID(uuidString: "11111111-1111-1111-1111-111111111111")!
-    private let geminiID = UUID(uuidString: "22222222-2222-2222-2222-222222222222")!
-
-    /// The user's real single-key setup must decode, keep the EU URL and
-    /// gain no extra sources.
-    @Test func legacySingleKeyFileDecodesUnchanged() throws {
+    /// Sigurd's real single-key setup: becomes the first API key, with the
+    /// EU URL kept exactly.
+    @Test func singleKeyFileMigratesIntoTheFirstAPIKey() throws {
         let json = """
         {"apiKey":"k","baseURL":"https://api.eu.mistral.ai/v1","model":"mistral-small-latest",
          "backupModel":"","whitelistedModels":["mistral-small-latest","mistral-medium-latest"]}
         """
         let settings = try JSONDecoder().decode(Settings.self, from: Data(json.utf8))
-        #expect(settings.baseURL == "https://api.eu.mistral.ai/v1")
-        #expect(settings.apiKey == "k")
-        #expect(settings.extraSources.isEmpty)
-        #expect(!ModelPool.hasExtraModels(settings))
+        #expect(settings.apiSources.count == 1)
+        let source = try #require(settings.apiSources.first)
+        #expect(source.id == APISource.migratedSourceID)
+        #expect(source.apiKey == "k")
+        #expect(source.baseURL == "https://api.eu.mistral.ai/v1")
+        #expect(source.whitelistedModels == ["mistral-small-latest", "mistral-medium-latest"])
+        #expect(source.displayName == "Mistral EU")
     }
 
-    /// Downgrade safety: the main key, URL and models stay as top-level
-    /// fields, so an older app version reading the file keeps working.
-    @Test func encodingKeepsMainSourceFieldsAtTopLevel() throws {
-        var settings = Settings(apiKey: "main", baseURL: "https://api.eu.mistral.ai/v1")
-        settings.extraSources = [APISource(id: claudeID, name: "Claude", apiKey: "c",
-                                           baseURL: APIProvider.anthropic.baseURL,
-                                           whitelistedModels: ["claude-haiku-5-5"])]
+    @Test func emptyWhitelistIsSeededFromModelAndBackup() throws {
+        let json = #"{"apiKey":"k","baseURL":"https://api.eu.mistral.ai/v1","model":"mistral-small-latest","backupModel":"mistral-medium-latest","whitelistedModels":[]}"#
+        let settings = try JSONDecoder().decode(Settings.self, from: Data(json.utf8))
+        #expect(settings.apiSources.first?.whitelistedModels == ["mistral-small-latest", "mistral-medium-latest"])
+    }
+
+    @Test func migrationIsStableAcrossDecodes() throws {
+        let json = Data(#"{"apiKey":"k","baseURL":"https://api.eu.mistral.ai/v1","model":"m"}"#.utf8)
+        let first = try JSONDecoder().decode(Settings.self, from: json)
+        let second = try JSONDecoder().decode(Settings.self, from: json)
+        #expect(first == second)
+    }
+
+    /// Rollback safety: an older version reads the top-level single-key
+    /// fields, mirrored from the first API key on every save.
+    @Test func savingMirrorsTheFirstKeyIntoTheOldFields() throws {
+        var settings = Settings.default
+        settings.apiSources = [
+            APISource(name: "Mistral EU", apiKey: "eu", baseURL: "https://api.eu.mistral.ai/v1", whitelistedModels: ["mistral-small-latest"]),
+            APISource(name: "Claude", apiKey: "c", baseURL: APIProvider.anthropic.baseURL, whitelistedModels: ["claude-haiku-5-5"]),
+        ]
         let data = try JSONEncoder().encode(settings)
         let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
-        #expect(object["apiKey"] as? String == "main")
+        #expect(object["apiKey"] as? String == "eu")
         #expect(object["baseURL"] as? String == "https://api.eu.mistral.ai/v1")
-        #expect(object["extraSources"] != nil)
+        #expect(object["model"] as? String == "mistral-small-latest")
+        #expect(object["whitelistedModels"] as? [String] == ["mistral-small-latest"])
+        // The new app reads apiSources and ignores the mirror.
         let decoded = try JSONDecoder().decode(Settings.self, from: data)
         #expect(decoded == settings)
     }
 
-    @Test func malformedExtraSourceIsDroppedNotFatal() throws {
+    @Test func malformedAPIKeyIsDroppedNotFatal() throws {
         let json = """
-        {"apiKey":"k","baseURL":"https://api.eu.mistral.ai/v1",
-         "extraSources":[{"id":"not-a-uuid","apiKey":3},{"name":"Gemini","apiKey":"g"}]}
+        {"apiSources":[{"id":"not-a-uuid","apiKey":3},{"name":"Gemini","apiKey":"g"}],"sharedPrompt":"keep"}
         """
         let settings = try JSONDecoder().decode(Settings.self, from: Data(json.utf8))
-        #expect(settings.apiKey == "k")
-        #expect(settings.extraSources.map(\.name) == ["Gemini"])
+        #expect(settings.apiSources.map(\.name) == ["Gemini"])
+        #expect(settings.sharedPrompt == "keep")
     }
 
-    @Test func poolKeepsBareMainKeysAndPrefixesExtraKeys() {
-        var settings = Settings(apiKey: "m", whitelistedModels: ["mistral-small-latest"], baseURL: "https://api.eu.mistral.ai/v1")
-        settings.extraSources = [
-            APISource(id: claudeID, name: "Claude", apiKey: "c", baseURL: APIProvider.anthropic.baseURL,
+    @Test func freshInstallDefaultsToMistralEU() {
+        let source = Settings.default.apiSources.first
+        #expect(source?.baseURL == "https://api.eu.mistral.ai/v1")
+        #expect(source?.whitelistedModels == ["mistral-small-latest"])
+    }
+}
+
+struct ModelPoolTests {
+
+    private let euID = UUID(uuidString: "11111111-1111-1111-1111-111111111111")!
+    private let claudeID = UUID(uuidString: "22222222-2222-2222-2222-222222222222")!
+
+    @Test func poolSpansEveryKeyInOrder() {
+        var settings = Settings.default
+        settings.apiSources = [
+            APISource(id: euID, name: "Mistral EU", apiKey: "m", baseURL: "https://api.eu.mistral.ai/v1",
+                      whitelistedModels: ["mistral-small-latest"]),
+            APISource(id: claudeID, name: "", apiKey: "c", baseURL: APIProvider.anthropic.baseURL,
                       whitelistedModels: ["claude-haiku-5-5", " claude-haiku-5-5 ", ""]),
-            APISource(id: geminiID, name: "", apiKey: "g", baseURL: APIProvider.gemini.baseURL,
-                      whitelistedModels: ["gemini-flash-latest"]),
         ]
         let entries = ModelPool.entries(for: settings)
         #expect(entries.map(\.key) == [
-            "mistral-small-latest",
-            "source:11111111-1111-1111-1111-111111111111/claude-haiku-5-5",
-            "source:22222222-2222-2222-2222-222222222222/gemini-flash-latest",
+            "source:11111111-1111-1111-1111-111111111111/mistral-small-latest",
+            "source:22222222-2222-2222-2222-222222222222/claude-haiku-5-5",
         ])
         #expect(entries[0].baseURL == "https://api.eu.mistral.ai/v1")
         #expect(entries[1].apiKey == "c")
-        #expect(ModelPool.hasExtraModels(settings))
+        #expect(ModelPool.displayName(for: entries[0].key, settings: settings) == "mistral-small-latest · Mistral EU")
+        // Unnamed key falls back to the preset name.
         #expect(ModelPool.displayName(for: entries[1].key, settings: settings) == "claude-haiku-5-5 · Claude")
-        // Unnamed source falls back to the preset name.
-        #expect(ModelPool.displayName(for: entries[2].key, settings: settings) == "gemini-flash-latest · Gemini")
+    }
+
+    @Test func singleKeyPoolShowsPlainModelNames() {
+        var settings = Settings.default
+        settings.apiSources = [APISource(id: euID, apiKey: "m", baseURL: "https://api.eu.mistral.ai/v1", whitelistedModels: ["mistral-small-latest"])]
+        let key = ModelPool.key(sourceID: euID, model: "mistral-small-latest")
+        #expect(ModelPool.displayName(for: key, settings: settings) == "mistral-small-latest")
     }
 
     /// Two keys for the same provider must stay distinct (the rolled-back
     /// attempt keyed by host and crashed on exactly this).
     @Test func twoKeysForTheSameProviderNeverCollide() {
-        var settings = Settings(apiKey: "m", baseURL: "https://api.eu.mistral.ai/v1")
-        settings.extraSources = [
-            APISource(id: claudeID, apiKey: "a", baseURL: APIProvider.anthropic.baseURL, whitelistedModels: ["claude-haiku-5-5"]),
-            APISource(id: geminiID, apiKey: "b", baseURL: APIProvider.anthropic.baseURL, whitelistedModels: ["claude-haiku-5-5"]),
+        var settings = Settings.default
+        settings.apiSources = [
+            APISource(id: euID, apiKey: "a", baseURL: APIProvider.anthropic.baseURL, whitelistedModels: ["claude-haiku-5-5"]),
+            APISource(id: claudeID, apiKey: "b", baseURL: APIProvider.anthropic.baseURL, whitelistedModels: ["claude-haiku-5-5"]),
         ]
-        let extra = ModelPool.entries(for: settings).filter { $0.sourceID != nil }
-        #expect(extra.count == 2)
-        #expect(Set(extra.map(\.key)).count == 2)
-        #expect(Set(extra.map(\.apiKey)) == ["a", "b"])
+        let entries = ModelPool.entries(for: settings)
+        #expect(entries.count == 2)
+        #expect(Set(entries.map(\.key)).count == 2)
+        #expect(Set(entries.map(\.apiKey)) == ["a", "b"])
     }
 
-    @Test func emptyMainWhitelistUsesModelAndBackup() {
-        let settings = Settings(model: "mistral-small-latest", backupModel: "mistral-medium-latest")
-        #expect(ModelPool.mainModels(settings) == ["mistral-small-latest", "mistral-medium-latest"])
-    }
-
-    @Test func extraSourceWithoutTickedModelsDoesNotSwitchModes() {
-        var settings = Settings(apiKey: "m")
-        settings.extraSources = [APISource(apiKey: "c", baseURL: APIProvider.anthropic.baseURL)]
-        #expect(!ModelPool.hasExtraModels(settings))
-    }
-
-    @Test func parseHandlesSlashesInModelIDsAndBareKeys() {
+    @Test func parseHandlesSlashesInModelIDsAndForeignKeys() {
         let key = ModelPool.key(sourceID: claudeID, model: "mistralai/mistral-small-latest")
-        let parsed = ModelPool.parse(key)
-        #expect(parsed.sourceID == claudeID)
-        #expect(parsed.model == "mistralai/mistral-small-latest")
-        #expect(ModelPool.parse("mistral-small-latest").sourceID == nil)
-        #expect(ModelPool.isMainSourceKey("mistralai/mistral-small-latest"))
-        #expect(ModelPool.isMainSourceKey("source:not-a-uuid/x"))
+        #expect(ModelPool.parse(key)?.sourceID == claudeID)
+        #expect(ModelPool.parse(key)?.model == "mistralai/mistral-small-latest")
+        #expect(ModelPool.parse("mistral-small-latest") == nil)
+        #expect(ModelPool.parse("source:not-a-uuid/x") == nil)
         #expect(ModelPool.belongs(key, to: claudeID))
-        #expect(!ModelPool.belongs(key, to: geminiID))
+        #expect(!ModelPool.belongs(key, to: euID))
     }
 }
