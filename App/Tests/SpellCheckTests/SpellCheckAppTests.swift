@@ -103,13 +103,42 @@ struct LiveSettingsTests {
         delegate.settingsStore = try SettingsStore(directory: directory)
 
         var changed = delegate.settings
-        changed.whitelistedModels = ["model-a"]
+        let id = changed.apiSources[0].id
+        changed.apiSources[0].whitelistedModels = ["model-a"]
         try await delegate.saveSettings(changed)
         let first = try #require(delegate.engine)
-        #expect(first.modelKey == "model-a")
+        #expect(first.modelKey == ModelPool.key(sourceID: id, model: "model-a"))
 
-        changed.whitelistedModels = ["model-b"]
+        changed.apiSources[0].whitelistedModels = ["model-b"]
         try await delegate.saveSettings(changed)
-        #expect(delegate.engine?.modelKey == "model-b")
+        #expect(delegate.engine?.modelKey == ModelPool.key(sourceID: id, model: "model-b"))
+    }
+}
+
+@MainActor
+struct MultiSourceRowsTests {
+
+    @Test func singleKeyRowsShowPlainModelNames() {
+        var settings = Settings.default
+        settings.apiSources = [APISource(name: "Mistral EU", apiKey: "m", baseURL: "https://api.eu.mistral.ai/v1",
+                                         whitelistedModels: ["mistral-small-latest"])]
+        let rows = AppDelegate.responseTimeRows(settings: settings, statistics: [])
+        #expect(rows.map(\.title) == ["mistral-small-latest"])
+    }
+
+    @Test func multiKeyRowsAreLabeledWithTheirKey() {
+        var settings = Settings.default
+        settings.apiSources = [
+            APISource(name: "Mistral EU", apiKey: "m", baseURL: "https://api.eu.mistral.ai/v1", whitelistedModels: ["mistral-small-latest"]),
+            APISource(name: "Claude", apiKey: "c", baseURL: APIProvider.anthropic.baseURL, whitelistedModels: ["claude-haiku-5-5"]),
+        ]
+        let rows = AppDelegate.responseTimeRows(settings: settings, statistics: [])
+        #expect(rows.map(\.title) == ["mistral-small-latest · Mistral EU", "claude-haiku-5-5 · Claude"])
+    }
+
+    @Test func emptyPoolShowsNoRows() {
+        var settings = Settings.default
+        settings.apiSources = []
+        #expect(AppDelegate.responseTimeRows(settings: settings, statistics: []).isEmpty)
     }
 }

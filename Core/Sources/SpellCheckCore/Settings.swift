@@ -74,17 +74,13 @@ public struct Prompt: Codable, Equatable, Hashable, Sendable, Identifiable {
 /// loadable (unknown keys are ignored, missing keys fall back to defaults).
 public struct Settings: Codable, Equatable, Sendable {
     public var hotKey: HotKey
-    public var apiKey: String
-    public var model: String
-    /// Optional backup model (same provider/credentials) retried once when a
-    /// request to the primary model fails for a temporary or compatibility reason.
-    public var backupModel: String
-    /// Optional whitelist of acceptable models (same provider/credentials).
-    /// When non-empty, each request is served by the whitelisted model with
-    /// the fastest learned response time; failures fall through to the next
-    /// fastest. The user chooses quality/cost here; the app chooses speed.
-    public var whitelistedModels: [String]
-    public var baseURL: String
+    /// Every API key the app may use (Mistral EU, Claude, Gemini, …), each
+    /// with its own base URL and model whitelist. All whitelisted models from
+    /// all keys form ONE pool; each request is served by the fastest model in
+    /// the pool, falling through to the next fastest on failure (see
+    /// `ModelPool`). Settings from single-key versions are migrated into the
+    /// first entry of this list.
+    public var apiSources: [APISource]
     /// Common instruction included in every request, before the selected
     /// prompt's instruction. Editable in Settings; persisted like the rest.
     public var sharedPrompt: String
@@ -104,11 +100,7 @@ public struct Settings: Codable, Equatable, Sendable {
 
     public init(
         hotKey: HotKey = .default,
-        apiKey: String = "",
-        model: String = APIProvider.openAI.defaultModel,
-        backupModel: String = "",
-        whitelistedModels: [String] = [],
-        baseURL: String = APIProvider.mistral.baseURL,
+        apiSources: [APISource] = [APISource.defaultSource],
         sharedPrompt: String = Settings.defaultSharedPrompt,
         prompts: [Prompt] = [],
         launchAtLogin: Bool = false,
@@ -117,11 +109,7 @@ public struct Settings: Codable, Equatable, Sendable {
         importedDefaultPromptsVersion: Int = 0
     ) {
         self.hotKey = hotKey
-        self.apiKey = apiKey
-        self.model = model
-        self.backupModel = backupModel
-        self.whitelistedModels = whitelistedModels
-        self.baseURL = baseURL
+        self.apiSources = apiSources
         self.sharedPrompt = sharedPrompt
         self.prompts = prompts
         self.launchAtLogin = launchAtLogin
@@ -132,16 +120,22 @@ public struct Settings: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        let legacy = try decoder.container(keyedBy: LegacyCodingKeys.self)
         hotKey = try c.decodeIfPresent(HotKey.self, forKey: .hotKey) ?? .default
-        apiKey = try c.decodeIfPresent(String.self, forKey: .apiKey) ?? ""
-        model = try c.decodeIfPresent(String.self, forKey: .model) ?? APIProvider.openAI.defaultModel
-        backupModel = try c.decodeIfPresent(String.self, forKey: .backupModel) ?? ""
-        whitelistedModels = try c.decodeIfPresent([String].self, forKey: .whitelistedModels) ?? []
-        baseURL = try c.decodeIfPresent(String.self, forKey: .baseURL) ?? APIProvider.mistral.baseURL
+        // Lossy: a malformed source is dropped instead of failing (and
+        // resetting) the whole settings file.
+        if let sources = ((try? c.decodeIfPresent([LossyAPISource].self, forKey: .apiSources)) ?? nil)?
+            .compactMap(\.value) {
+            apiSources = sources
+        } else {
+            // Single-key settings (every version before multiple keys): the
+            // one key, base URL (kept EXACTLY — e.g. the EU Mistral URL) and
+            // models become the first API source.
+            apiSources = [Self.migratedSource(from: legacy)]
+        }
         // Settings files from versions before the shared prompt existed get
         // the editable default once; later user edits always win.
         sharedPrompt = try c.decodeIfPresent(String.self, forKey: .sharedPrompt) ?? Settings.defaultSharedPrompt
-        let legacy = try decoder.container(keyedBy: LegacyCodingKeys.self)
         if let prompts = (try? c.decodeIfPresent([LossyPrompt].self, forKey: .prompts)) ?? nil {
             // Decode lossily: a single malformed or renamed prompt entry must
             // never wipe the user's whole prompt list. Entries that carry no
@@ -159,13 +153,66 @@ public struct Settings: Codable, Equatable, Sendable {
         importedDefaultPromptsVersion = try c.decodeIfPresent(Int.self, forKey: .importedDefaultPromptsVersion) ?? 0
     }
 
+    /// Builds the first API source from single-key settings. Uses a FIXED id
+    /// so that decoding the same old file twice (or again after a rollback to
+    /// an older version) always yields the same source and the same learned
+    /// response-time keys. An empty whitelist is seeded from the old Model
+    /// and Backup model fields, so the app keeps serving what it served.
+    static func migratedSource(from legacy: KeyedDecodingContainer<LegacyCodingKeys>) -> APISource {
+        let apiKey = (try? legacy.decodeIfPresent(String.self, forKey: .apiKey)) ?? nil
+        let baseURL = (try? legacy.decodeIfPresent(String.self, forKey: .baseURL)) ?? nil
+        let model = (try? legacy.decodeIfPresent(String.self, forKey: .model)) ?? nil
+        let backup = (try? legacy.decodeIfPresent(String.self, forKey: .backupModel)) ?? nil
+        let whitelist = ((try? legacy.decodeIfPresent([String].self, forKey: .whitelistedModels)) ?? nil) ?? []
+        var models = whitelist
+        if models.allSatisfy({ $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+            models = [model ?? "", backup ?? ""]
+        }
+        var seen = Set<String>()
+        models = models
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && seen.insert($0).inserted }
+        let url = baseURL ?? APIProvider.mistral.baseURL
+        return APISource(
+            id: APISource.migratedSourceID,
+            name: APIProvider.matching(baseURL: url) == .mistral ? "Mistral EU" : "",
+            apiKey: apiKey ?? "",
+            baseURL: url,
+            whitelistedModels: models
+        )
+    }
+
+    /// Writes `apiSources`, and ALSO the old single-key fields mirrored from
+    /// the first source. The app itself only reads `apiSources`; the mirror
+    /// exists so that rolling back to an older version (as happened after
+    /// v1.1.18) never loses the API key or the EU base URL.
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(hotKey, forKey: .hotKey)
+        try c.encode(apiSources, forKey: .apiSources)
+        try c.encode(sharedPrompt, forKey: .sharedPrompt)
+        try c.encode(prompts, forKey: .prompts)
+        try c.encode(launchAtLogin, forKey: .launchAtLogin)
+        try c.encode(menuBarIconStyle, forKey: .menuBarIconStyle)
+        try c.encode(didSeedDefaultPrompts, forKey: .didSeedDefaultPrompts)
+        try c.encode(importedDefaultPromptsVersion, forKey: .importedDefaultPromptsVersion)
+        if let first = apiSources.first {
+            var mirror = encoder.container(keyedBy: LegacyCodingKeys.self)
+            try mirror.encode(first.apiKey, forKey: .apiKey)
+            try mirror.encode(first.baseURL, forKey: .baseURL)
+            try mirror.encode(first.whitelistedModels, forKey: .whitelistedModels)
+            try mirror.encode(first.whitelistedModels.first ?? "", forKey: .model)
+            try mirror.encode("", forKey: .backupModel)
+        }
+    }
+
     private enum CodingKeys: String, CodingKey {
-        case hotKey, apiKey, model, backupModel, whitelistedModels, baseURL, sharedPrompt, prompts
+        case hotKey, apiSources, sharedPrompt, prompts
         case launchAtLogin, menuBarIconStyle, didSeedDefaultPrompts, importedDefaultPromptsVersion
     }
 
-    private enum LegacyCodingKeys: String, CodingKey {
-        case customPrompts
+    enum LegacyCodingKeys: String, CodingKey {
+        case customPrompts, apiKey, model, backupModel, whitelistedModels, baseURL
     }
 
     public static let `default` = Settings()
@@ -216,6 +263,80 @@ public struct Settings: Codable, Equatable, Sendable {
             next.importedDefaultPromptsVersion = Settings.defaultPromptsVersion
         }
         return next
+    }
+}
+
+/// One API source: its own key, base URL and model whitelist.
+/// The provider is recognised from the base URL (Claude's
+/// `api.anthropic.com` uses Anthropic's own Messages API; everything else —
+/// Gemini, Mistral, OpenAI, … — is OpenAI-compatible), so there is no
+/// separate "kind" setting that could disagree with the URL.
+public struct APISource: Codable, Equatable, Hashable, Sendable, Identifiable {
+    /// Stable identity. Response times are stored under this id (never the
+    /// host), so two keys for the same provider never collide and renaming a
+    /// source keeps its learned history.
+    public var id: UUID
+    /// Free label shown in Settings and the statistics ("Claude", "Gemini
+    /// work key", …).
+    public var name: String
+    public var apiKey: String
+    public var baseURL: String
+    public var whitelistedModels: [String]
+
+    public init(
+        id: UUID = UUID(),
+        name: String = "",
+        apiKey: String = "",
+        baseURL: String = "",
+        whitelistedModels: [String] = []
+    ) {
+        self.id = id
+        self.name = name
+        self.apiKey = apiKey
+        self.baseURL = baseURL
+        self.whitelistedModels = whitelistedModels
+    }
+
+    /// Id given to the source migrated from single-key settings.
+    public static let migratedSourceID = UUID(uuidString: "5C0E0000-0000-4000-8000-00000000E001")!
+
+    /// Fresh-install default: Mistral EU (the global Mistral endpoint does
+    /// not work for the owner), with its small model ticked.
+    public static let defaultSource = APISource(
+        id: migratedSourceID,
+        name: "Mistral EU",
+        baseURL: APIProvider.mistral.baseURL,
+        whitelistedModels: [APIProvider.mistral.defaultModel]
+    )
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        apiKey = try c.decodeIfPresent(String.self, forKey: .apiKey) ?? ""
+        baseURL = try c.decodeIfPresent(String.self, forKey: .baseURL) ?? ""
+        whitelistedModels = try c.decodeIfPresent([String].self, forKey: .whitelistedModels) ?? []
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, apiKey, baseURL, whitelistedModels
+    }
+
+    /// Name for display: the user's label, else the matching preset's name,
+    /// else the host.
+    public var displayName: String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { return trimmed }
+        if let provider = APIProvider.matching(baseURL: baseURL) { return provider.displayName }
+        let host = URL(string: baseURL.trimmingCharacters(in: .whitespacesAndNewlines))?.host
+        return host ?? "API source"
+    }
+}
+
+private struct LossyAPISource: Decodable {
+    let value: APISource?
+    init(from decoder: Decoder) throws {
+        self.value = try? APISource(from: decoder)
     }
 }
 
@@ -360,6 +481,8 @@ public enum APIProvider: String, CaseIterable, Sendable, Identifiable {
     case deepSeek
     case openRouter
     case ollama
+    case anthropic
+    case gemini
 
     public var id: String { rawValue }
 
@@ -370,6 +493,8 @@ public enum APIProvider: String, CaseIterable, Sendable, Identifiable {
         case .deepSeek: return "DeepSeek"
         case .openRouter: return "OpenRouter"
         case .ollama: return "Ollama (local)"
+        case .anthropic: return "Claude"
+        case .gemini: return "Gemini"
         }
     }
 
@@ -380,6 +505,10 @@ public enum APIProvider: String, CaseIterable, Sendable, Identifiable {
         case .deepSeek: return "https://api.deepseek.com/v1"
         case .openRouter: return "https://openrouter.ai/api/v1"
         case .ollama: return "http://localhost:11434/v1"
+        // Native Anthropic Messages API (not an OpenAI-compatible shim).
+        case .anthropic: return "https://api.anthropic.com/v1"
+        // Google's official OpenAI-compatible endpoint for the Gemini API.
+        case .gemini: return "https://generativelanguage.googleapis.com/v1beta/openai"
         }
     }
 
@@ -390,6 +519,8 @@ public enum APIProvider: String, CaseIterable, Sendable, Identifiable {
         case .deepSeek: return "deepseek-chat"
         case .openRouter: return "mistralai/mistral-small-latest"
         case .ollama: return "llama3.2"
+        case .anthropic: return "claude-haiku-5-5"
+        case .gemini: return "gemini-flash-latest"
         }
     }
 

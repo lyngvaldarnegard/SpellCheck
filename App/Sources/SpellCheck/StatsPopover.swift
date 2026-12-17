@@ -244,7 +244,7 @@ struct StatsRowView: View {
         HStack(alignment: .center, spacing: Self.columnSpacing) {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) {
-                    Text(row.model)
+                    Text(row.title)
                         .font(.body.weight(.semibold))
                         .lineLimit(1)
                         .truncationMode(.middle)

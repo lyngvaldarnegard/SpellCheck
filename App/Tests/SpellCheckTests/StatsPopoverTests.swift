@@ -59,7 +59,7 @@ struct TopStatsTests {
     }
 
     @Test func defaultBaseURLIsMistralEU() {
-        #expect(Settings.default.baseURL == "https://api.eu.mistral.ai/v1")
+        #expect(Settings.default.apiSources.first?.baseURL == "https://api.eu.mistral.ai/v1")
         #expect(APIProvider.mistral.baseURL == "https://api.eu.mistral.ai/v1")
         #expect(APIProvider.matching(baseURL: "https://api.eu.mistral.ai/v1") == .mistral)
     }

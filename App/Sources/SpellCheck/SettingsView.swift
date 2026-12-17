@@ -24,40 +24,19 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("API") {
-                providerPresets
-                SecureField("API Key", text: $settings.apiKey)
-                    .textContentType(.password)
-                TextField("API Base URL", text: $settings.baseURL)
-                ModelPickerField(
-                    label: "Model",
-                    placeholder: "Model (e.g. mistral-small-latest)",
-                    selection: $settings.model,
-                    apiKey: settings.apiKey,
-                    baseURL: settings.baseURL,
-                    autoSelectFirstWhenUnlisted: true
-                )
-                .id("primary-\(settings.baseURL)")
-                ModelPickerField(
-                    label: "Backup model (optional)",
-                    placeholder: "Backup model (e.g. mistral-small-latest)",
-                    selection: $settings.backupModel,
-                    apiKey: settings.apiKey,
-                    baseURL: settings.baseURL,
-                    autoSelectFirstWhenUnlisted: false
-                )
-                .id("backup-\(settings.baseURL)")
-                Text("If a request to the primary model fails temporarily (capacity, rate limit, server error) or returns an unusable response, the same request is retried once with the backup model. Leave empty to disable.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                ModelWhitelistField(
-                    selection: $settings.whitelistedModels,
-                    apiKey: settings.apiKey,
-                    baseURL: settings.baseURL,
-                    onFetched: { models in controller.purgeUnknownModels?(models) }
-                )
-                .id("whitelist-\(settings.baseURL)")
-                Text("All text editing runs through this API. Get a key at your provider's dashboard (e.g. console.mistral.ai).")
+            Section("API keys") {
+                ForEach(settings.apiSources) { source in
+                    APIKeyEditor(
+                        source: apiSourceBinding(source.id),
+                        onRemove: { settings.apiSources.removeAll { $0.id == source.id } },
+                        onFetched: { models in controller.purgeUnknownModels?(source.id, models) }
+                    )
+                    .id(source.id)
+                }
+                Button("Add API key") {
+                    settings.apiSources.append(APISource())
+                }
+                Text("Every ticked model from every key joins one pool. Each request goes to the fastest model in the pool; if it fails, the next fastest is tried. Add as many keys as you like (Claude, Gemini, Mistral, …).")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -158,8 +137,8 @@ struct SettingsView: View {
     /// them, and a re-whitelisted model's learned history returns instantly.
     @ViewBuilder
     private var responseTimes: some View {
-        let rows = ResponseTimeList.rows(
-            whitelist: settings.whitelistedModels,
+        let rows = AppDelegate.responseTimeRows(
+            settings: settings,
             statistics: controller.responseTimeStats?() ?? []
         )
         if rows.isEmpty {
@@ -203,7 +182,7 @@ struct SettingsView: View {
         let answeredLast = controller.modelStatusLog?.lastAnsweringModel == row.model
         return HStack(alignment: .center, spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(row.model)
+                Text(row.title)
                     .font(.body.weight(.semibold))
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -238,23 +217,18 @@ struct SettingsView: View {
         }
     }
 
-    private var providerPresets: some View {
-        HStack(spacing: 8) {
-            Text("Provider")
-            Spacer()
-            ForEach(APIProvider.allCases) { preset in
-                Button(preset.displayName) {
-                    applyPreset(preset)
+    /// Binding to one API key, looked up by id on every access — never by
+    /// index, so removing a key while SwiftUI still renders its row cannot
+    /// hit an out-of-range index.
+    private func apiSourceBinding(_ id: UUID) -> Binding<APISource> {
+        Binding(
+            get: { settings.apiSources.first { $0.id == id } ?? APISource(id: id) },
+            set: { updated in
+                if let index = settings.apiSources.firstIndex(where: { $0.id == id }) {
+                    settings.apiSources[index] = updated
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
             }
-        }
-    }
-
-    private func applyPreset(_ preset: APIProvider) {
-        settings.baseURL = preset.baseURL
-        settings.model = preset.defaultModel
+        )
     }
 
     private func saveSettings() async {
@@ -271,85 +245,6 @@ struct SettingsView: View {
     }
 }
 
-/// One model field with the full "Fetch models" experience: fetches the
-/// provider's model list (`GET {base}/models`), shows a picker once fetched,
-/// and always keeps manual entry available (when the list has not been
-/// fetched, or for a model the list does not contain).
-///
-/// Used for BOTH the primary and the backup model, so the backup gets the
-/// same fetch/select workflow as the primary. Fetching never overwrites the
-/// user's saved model unless `autoSelectFirstWhenUnlisted` is set (primary
-/// keeps its long-standing behavior; the backup never auto-changes).
-private struct ModelPickerField: View {
-    let label: String
-    let placeholder: String
-    @Binding var selection: String
-    let apiKey: String
-    let baseURL: String
-    let autoSelectFirstWhenUnlisted: Bool
-
-    @State private var availableModels: [String] = []
-    @State private var isFetching = false
-    @State private var fetchError: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                if availableModels.isEmpty {
-                    TextField(placeholder, text: $selection)
-                } else {
-                    Picker(label, selection: $selection) {
-                        ForEach(availableModels, id: \.self) { model in
-                            Text(model).tag(model)
-                        }
-                        if !selection.isEmpty && !availableModels.contains(selection) {
-                            Text("\(selection) (custom)").tag(selection)
-                        }
-                    }
-                }
-                Button(isFetching ? "Fetching…" : "Fetch models") {
-                    fetchModels()
-                }
-                .disabled(isFetching)
-            }
-            if let fetchError {
-                Text(fetchError)
-                    .font(.footnote)
-                    .foregroundStyle(.red)
-            } else if !availableModels.isEmpty {
-                Text("\(availableModels.count) models available from this API")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private func fetchModels() {
-        isFetching = true
-        fetchError = nil
-        let apiKey = apiKey
-        let baseURL = baseURL
-        Task {
-            do {
-                let models = try await ModelCatalog.fetchModels(apiKey: apiKey, baseURL: baseURL)
-                await MainActor.run {
-                    availableModels = models
-                    if autoSelectFirstWhenUnlisted, let first = models.first,
-                       !models.contains(selection) {
-                        selection = first
-                    }
-                    isFetching = false
-                }
-            } catch {
-                await MainActor.run {
-                    fetchError = CorrectionEngine.message(for: error)
-                    isFetching = false
-                }
-            }
-        }
-    }
-}
-
 /// Multi-select model whitelist: the user approves which models are
 /// acceptable (quality/cost); the app then automatically serves each request
 /// from the fastest whitelisted model (learned response times) and falls
@@ -361,6 +256,7 @@ private struct ModelWhitelistField: View {
     let apiKey: String
     let baseURL: String
     var onFetched: ([String]) -> Void = { _ in }
+    var emptyHint = "Fetch models and tick the ones you accept."
 
     @State private var availableModels: [String] = []
     @State private var isFetching = false
@@ -372,7 +268,7 @@ private struct ModelWhitelistField: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Model whitelist (optional)")
+                Text("Models")
                     .foregroundStyle(selection.isEmpty ? .secondary : .primary)
                 Spacer()
                 Button(isFetching ? "Fetching\u{2026}" : "Fetch models") {
@@ -409,7 +305,7 @@ private struct ModelWhitelistField: View {
                     .font(.footnote)
                     .foregroundStyle(.red)
             } else if selection.isEmpty {
-                Text("Leave empty to always use the Model field above. When enabled, each request uses the fastest whitelisted model based on learned response times; failures fall through to the next fastest.")
+                Text(emptyHint)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else {
@@ -444,6 +340,50 @@ private struct ModelWhitelistField: View {
                 }
             }
         }
+    }
+}
+
+/// Editor for one API key: label, provider preset, key, base URL and its own
+/// model whitelist.
+private struct APIKeyEditor: View {
+    @Binding var source: APISource
+    let onRemove: () -> Void
+    let onFetched: ([String]) -> Void
+
+    private static let presets: [APIProvider] = [.mistral, .anthropic, .gemini, .openAI, .deepSeek, .openRouter, .ollama]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                TextField("Name (e.g. Claude)", text: $source.name)
+                Button("Remove", role: .destructive, action: onRemove)
+                    .controlSize(.small)
+            }
+            HStack(spacing: 6) {
+                ForEach(Self.presets) { preset in
+                    Button(preset.displayName) {
+                        source.baseURL = preset.baseURL
+                        if source.name.trimmingCharacters(in: .whitespaces).isEmpty {
+                            source.name = preset.displayName
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+            }
+            SecureField("API Key", text: $source.apiKey)
+                .textContentType(.password)
+            TextField("API Base URL", text: $source.baseURL)
+            ModelWhitelistField(
+                selection: $source.whitelistedModels,
+                apiKey: source.apiKey,
+                baseURL: source.baseURL,
+                onFetched: onFetched,
+                emptyHint: "Fetch models and tick the ones you accept. Nothing is used from this key until at least one model is ticked."
+            )
+            .id("whitelist-\(source.id)-\(source.baseURL)")
+        }
+        .padding(.vertical, 4)
     }
 }
 
@@ -533,7 +473,8 @@ final class SettingsWindowController: NSWindowController {
     /// Called with the provider's freshly fetched model list so samples for
     /// models the provider no longer serves can be purged (set by
     /// AppDelegate).
-    var purgeUnknownModels: (([String]) -> Void)?
+    /// Called with the API key's id and its freshly fetched model list.
+    var purgeUnknownModels: ((UUID, [String]) -> Void)?
     /// Which model answered last and which failed (set by AppDelegate).
     var modelStatusLog: ModelStatusLog?
 

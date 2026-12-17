@@ -57,6 +57,27 @@ original app, verifies the write) → status event (+ alert on failure).
 
 ## 3. Current state
 
+- **Multiple API keys, second attempt (16.12.2026 — draft PR #49, NOT
+  released, NOT verified on a Mac)**: ONE list of API keys
+  (`Settings.apiSources`, Settings → "API keys"), each with name, base URL
+  and model whitelist. The old single-key fields are migrated into the first
+  entry (fixed id `APISource.migratedSourceID`, name "Mistral EU", base URL
+  kept exactly — the EU URL). Primary/backup model fields are gone; an empty
+  old whitelist is seeded from them. All ticked models from all keys form one
+  pool served by `RankedModelBackend`. Rules that avoid the v1.1.16–18
+  failure (see the rollback note at the bottom):
+  1. Rollback-safe file: every save ALSO writes the old top-level fields
+     (`apiKey`, `baseURL`, `model`, `whitelistedModels`) mirrored from the
+     first key, so an older build still finds the key and the EU URL.
+  2. Response-time keys are `source:<UUID>/<model>` — stable id, never host,
+     so two keys for one provider cannot collide (the v1.1.16 crash).
+     Old bare-key samples are COPIED (not moved) to the first key once.
+  3. Protocol is detected from the URL: `api.anthropic.com` → native
+     `AnthropicBackend` (Messages API, `x-api-key`); everything else
+     (incl. Gemini's official OpenAI endpoint) → `OpenAICompatibleBackend`.
+  4. Purging on "Fetch models" is scoped per key; bindings by id, not index.
+  5. Ship it ALONE in its own release (no popover/widget/pricing work bundled).
+
 - **Stats popover label clipping (11.12.2026 — PR #47, NOT verified)**: in the
   two-finger-click statistics popover (issue #36) the Q1/median/Q3 labels at
   the right end of the axis were drawn with their left edge on the value's

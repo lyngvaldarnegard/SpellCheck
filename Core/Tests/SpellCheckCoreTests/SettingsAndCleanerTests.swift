@@ -8,14 +8,14 @@ struct SettingsTests {
         let settings = Settings.default
         #expect(settings.hotKey == .default)
         #expect(settings.hotKey.description == "⌥L")
-        #expect(settings.apiKey.isEmpty)
+        #expect(settings.apiSources.allSatisfy { $0.apiKey.isEmpty })
         #expect(settings.prompts.isEmpty)
         #expect(!settings.didSeedDefaultPrompts)
     }
 
     @Test func settingsRoundTripThroughJSON() throws {
         var settings = Settings.default
-        settings.apiKey = "sk-test"
+        settings.apiSources[0].apiKey = "sk-test"
         settings.prompts = [Prompt(name: "Pirate", prompt: "Rewrite as a pirate", icon: PromptIcon.pen.rawValue)]
         let data = try JSONEncoder().encode(settings)
         let decoded = try JSONDecoder().decode(Settings.self, from: data)
@@ -35,19 +35,16 @@ struct SettingsTests {
         #expect(shared.contains("translation"))
         #expect(shared.lowercased().contains("only the finished text"))
         #expect(Settings.default.sharedPrompt == shared)
-        #expect(Settings.default.backupModel.isEmpty)
     }
 
     @Test func sharedPromptAndBackupModelRoundTripThroughJSON() throws {
         var settings = Settings.default
-        settings.apiKey = "sk-test"
+        settings.apiSources[0].apiKey = "sk-test"
         settings.sharedPrompt = "Svar alltid på norsk."
-        settings.backupModel = "mistral-small-latest"
         settings.prompts = [Prompt(name: "Pirate", prompt: "Rewrite as a pirate")]
         let decoded = try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(settings))
         #expect(decoded == settings)
         #expect(decoded.sharedPrompt == "Svar alltid på norsk.")
-        #expect(decoded.backupModel == "mistral-small-latest")
         #expect(decoded.prompts.first?.name == "Pirate")
     }
 
@@ -56,21 +53,19 @@ struct SettingsTests {
         var dict = try JSONSerialization.jsonObject(with: JSONEncoder().encode(Settings.default)) as? [String: Any] ?? [:]
         dict.removeValue(forKey: "sharedPrompt")
         dict.removeValue(forKey: "backupModel")
+        dict.removeValue(forKey: "apiSources")
         dict["apiKey"] = "sk-keep-me"
         let data = try JSONSerialization.data(withJSONObject: dict)
         let decoded = try JSONDecoder().decode(Settings.self, from: data)
         #expect(decoded.sharedPrompt == Settings.defaultSharedPrompt)
-        #expect(decoded.backupModel.isEmpty)
-        #expect(decoded.apiKey == "sk-keep-me")
+        #expect(decoded.apiSources.first?.apiKey == "sk-keep-me")
     }
 
     @Test func editedSharedPromptSurvivesMigration() throws {
         var settings = Settings.default
         settings.sharedPrompt = "Always keep legal terms in full."
-        settings.backupModel = "mistral-small-latest"
         let migrated = settings.migrated()
         #expect(migrated.sharedPrompt == "Always keep legal terms in full.")
-        #expect(migrated.backupModel == "mistral-small-latest")
         let decoded = try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(migrated))
         #expect(decoded.sharedPrompt == "Always keep legal terms in full.")
     }
@@ -109,9 +104,9 @@ struct SettingsTests {
         }
         """
         let decoded = try JSONDecoder().decode(Settings.self, from: Data(json.utf8))
-        #expect(decoded.apiKey == "sk-keep-me")
-        #expect(decoded.model == "mistral-small-latest")
-        #expect(decoded.baseURL == "https://api.mistral.ai/v1")
+        #expect(decoded.apiSources.first?.apiKey == "sk-keep-me")
+        #expect(decoded.apiSources.first?.whitelistedModels == ["mistral-small-latest"])
+        #expect(decoded.apiSources.first?.baseURL == "https://api.mistral.ai/v1")
         #expect(decoded.launchAtLogin == true)
         #expect(decoded.menuBarIconStyle == "omega")
         #expect(decoded.prompts.map(\.name) == ["Juss"])
@@ -131,7 +126,7 @@ struct SettingsTests {
         let decoded = try JSONDecoder().decode(Settings.self, from: Data(json.utf8))
         let migrated = decoded.migrated()
         #expect(migrated.hotKey == .default)
-        #expect(migrated.apiKey == "sk-keep-me")
+        #expect(migrated.apiSources.first?.apiKey == "sk-keep-me")
         #expect(migrated.prompts.map(\.name) == Prompt.defaultPrompts.map(\.name))
         #expect(migrated.didSeedDefaultPrompts)
     }
@@ -175,7 +170,7 @@ struct SettingsTests {
         }
         """
         let decoded = try JSONDecoder().decode(Settings.self, from: Data(json.utf8))
-        #expect(decoded.apiKey == "sk-keep-me")
+        #expect(decoded.apiSources.first?.apiKey == "sk-keep-me")
         #expect(decoded.prompts.map(\.name) == ["Allvit", "Juss"])
         #expect(decoded.prompts[0].prompt.contains("«skatteloven»"))
     }
@@ -198,7 +193,7 @@ struct SettingsTests {
         // A v0.2.x settings file with user prompts, re-loaded and migrated by a
         // newer version: titles, full text and properties must be identical.
         var existing = Settings.default
-        existing.apiKey = "sk-keep-me"
+        existing.apiSources[0].apiKey = "sk-keep-me"
         existing.didSeedDefaultPrompts = true
         existing.prompts = [
             Prompt(name: "Allvit", prompt: "Skriv retts- og lovnavn i fullt, «skatteloven» i stedet for «sktl.». Behold FSFIN forkortet. \u{00C6}\u{00F8}\u{00E5}", icon: PromptIcon.pen.rawValue),
@@ -211,7 +206,7 @@ struct SettingsTests {
         // defaults with titles the list is missing are appended after them.
         #expect(Array(migrated.prompts.prefix(2)) == existing.prompts)
         #expect(migrated.prompts.count > 2)
-        #expect(migrated.apiKey == "sk-keep-me")
+        #expect(migrated.apiSources.first?.apiKey == "sk-keep-me")
         #expect(migrated.didSeedDefaultPrompts)
         let again = try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(migrated)).migrated()
         #expect(again == migrated)
