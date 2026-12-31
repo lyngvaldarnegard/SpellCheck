@@ -6,6 +6,8 @@ a sentence), press **⌥L**, pick a prompt from the popup, and the AI's result
 directly replaces your original text in the app you were using. No review
 window, no confirmation step.
 
+> **Windows:** there is also a Windows version, see [windows/README.md](windows/README.md).
+
 ## Features
 
 - **Works in every app** — grabs the selection (or the current sentence) from
