@@ -1,0 +1,77 @@
+name: Windows
+
+# Builds and tests the Windows app. The Mac app has its own workflows.
+# Merging to main publishes a release when the version in
+# windows/Directory.Build.props has not been released yet.
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "windows/**"
+      - ".github/workflows/windows.yml"
+      - "Core/Sources/SpellCheckCore/**"
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: write
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - run: dotnet test windows/Tests
+
+  app:
+    name: Build and test the app
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Build SpellCheck.exe
+        run: dotnet publish windows/App -c Release -o windows/publish
+      - name: Build the desktop test
+        run: dotnet build windows/E2E -o windows/publish/e2e
+      - name: Test the finished SpellCheck.exe
+        run: windows/publish/e2e/SpellCheck.E2E.exe windows/publish/SpellCheck.exe windows/publish/screenshots
+
+      # A draft release is only visible to people with write access to the repository.
+      - name: Attach the build and screenshots to a draft release
+        if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        shell: bash
+        run: |
+          tag="windows-preview-${{ github.event.number }}"
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --draft --title "Windows preview for PR ${{ github.event.number }}" --notes "Test build. Not published."
+          gh release upload "$tag" windows/publish/SpellCheck.exe windows/publish/screenshots/*.png --clobber
+
+  release:
+    needs: [unit-tests, app]
+    if: github.event_name == 'push'
+    runs-on: windows-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Publish the release if this version is new
+        shell: bash
+        run: |
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' windows/Directory.Build.props)
+          tag="windows-v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then echo "$tag is already released"; exit 0; fi
+          dotnet publish windows/App -c Release -o windows/publish
+          # Not "latest": the Mac download link in the README points at the latest release.
+          gh release create "$tag" windows/publish/SpellCheck.exe --target "$GITHUB_SHA" --latest=false \
+            --title "SpellCheck for Windows $version" --notes-file "windows/release-notes/$version.md"

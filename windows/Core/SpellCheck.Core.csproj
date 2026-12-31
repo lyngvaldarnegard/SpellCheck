@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>SpellCheck.Core</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="DefaultPrompts.json" LogicalName="DefaultPrompts.json" />
+    <!-- The emoji list is shared with the Mac app, so there is only one copy to maintain. -->
+    <EmbeddedResource Include="../../Core/Sources/SpellCheckCore/EmojiCatalogData.swift" LogicalName="Emoji.txt" />
+  </ItemGroup>
+</Project>
