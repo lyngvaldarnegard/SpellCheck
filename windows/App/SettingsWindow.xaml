@@ -102,7 +102,7 @@
                 <TextBlock Style="{StaticResource Hint}" Text="Sent with every request, before the prompt you pick." />
 
                 <TextBlock Style="{StaticResource Heading}" Text="Startup" />
-                <CheckBox x:Name="LaunchBox" Content="Start SpellCheck when I sign in to Windows" Click="OnLaunchChanged" />
+                <CheckBox x:Name="LaunchBox" Content="Start SpellCheck when I sign in to Windows" Checked="OnLaunchChanged" Unchecked="OnLaunchChanged" />
 
                 <TextBlock Style="{StaticResource Heading}" Text="Response times" />
                 <ItemsControl x:Name="Timings" Focusable="False">

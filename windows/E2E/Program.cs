@@ -224,7 +224,8 @@ internal static class Program
     {
         Prepare(Original, 0, 16);
         OpenPicker();
-        var corner = Ui(() => box.PointToScreen(new System.Drawing.Point(300, 120)));
+        // Left of the prompt list, which opens in the middle of the screen.
+        var corner = Ui(() => box.PointToScreen(new System.Drawing.Point(100, 60)));
         Click(corner.X, corner.Y);
         WaitClosed(PickerTitle);
         Check(Ui(() => box.Text) == Original, "the text changed");
@@ -369,7 +370,10 @@ internal static class Program
         Type("zebra");
         Press(Enter);
         WaitForText(Corrected);
-        OpenSettings();
+        var window = OpenSettings();
+        var page = window.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.IsScrollPatternAvailableProperty, true)).Cast<AutomationElement>()
+            .Select(e => (ScrollPattern)e.GetCurrentPattern(ScrollPattern.Pattern)).First(p => p.Current.VerticallyScrollable);
+        page.SetScrollPercent(ScrollPattern.NoScroll, 100);
         Thread.Sleep(500);
         Screenshot("12-settings-after-use");
         Close(SettingsTitle);

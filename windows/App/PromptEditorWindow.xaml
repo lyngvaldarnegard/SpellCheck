@@ -45,7 +45,7 @@
                      VerticalContentAlignment="Top" AutomationProperties.Name="Prompt text" />
         </DockPanel>
         <Popup x:Name="IconPopup" PlacementTarget="{Binding ElementName=IconButton}" StaysOpen="False" AllowsTransparency="True">
-            <Border Background="#2B2B2F" BorderBrush="#505056" BorderThickness="1" CornerRadius="8" Padding="10" Width="380" Height="360" TextElement.Foreground="White">
+            <Border Background="{DynamicResource SolidBackgroundFillColorBaseBrush}" BorderBrush="#80808080" BorderThickness="1" CornerRadius="8" Padding="10" Width="380" Height="360" TextElement.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
                 <DockPanel>
                     <TextBox x:Name="IconSearch" DockPanel.Dock="Top" AutomationProperties.Name="Search icons" TextChanged="OnIconFilter" />
                     <ComboBox x:Name="IconGroup" DockPanel.Dock="Top" Margin="0,8" AutomationProperties.Name="Icon group" SelectionChanged="OnIconFilter" />
@@ -57,7 +57,7 @@
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <Button Content="{Binding Symbol}" ToolTip="{Binding Name}" AutomationProperties.Name="{Binding Name}" Width="38" Height="36" Padding="0" Margin="1"
-                                            FontSize="18" FontFamily="Segoe UI Emoji" Background="Transparent" Foreground="White" BorderThickness="0" Click="OnIconPicked" />
+                                            FontSize="18" FontFamily="Segoe UI Emoji" Background="Transparent" BorderThickness="0" Click="OnIconPicked" />
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
